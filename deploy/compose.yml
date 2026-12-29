@@ -1,0 +1,20 @@
+# Needs deploy/server.env, which is never committed. See deploy/README.md.
+name: aapi-atlas
+services:
+  atlas:
+    build: { context: .., dockerfile: deploy/Dockerfile }
+    env_file: server.env
+    volumes: [data:/data]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+  proxy:
+    image: caddy:2
+    env_file: proxy.env
+    ports: ["80:80", "443:443"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", certificates:/data]
+    depends_on: [atlas]
+    restart: unless-stopped
+volumes: { data: {}, certificates: {} }

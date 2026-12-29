@@ -1,0 +1,14 @@
+# Only the source needed to build goes into the image. Never the brief, kit, tender files, data or keys.
+*
+!atlas
+!fixtures
+!pyproject.toml
+!uv.lock
+!web/package.json
+!web/package-lock.json
+!web/index.html
+!web/tsconfig.json
+!web/vite.config.ts
+!web/public
+!web/src
+**/__pycache__

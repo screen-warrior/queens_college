@@ -36,8 +36,10 @@ function Workspace({ spec, dict, saved }: { spec: Spec; dict: Dict; saved: strin
     go(next);
     if (text) say(text);
   }, [go, now]);
-  const undo = () => { const last = past.at(-1); if (last) { useHistory.setState({ past: past.slice(0, -1), future: [now, ...future] }); go(last); say("Undone."); } };
-  const redo = () => { const next = future[0]; if (next) { useHistory.setState({ past: [...past, now], future: future.slice(1) }); go(next); say("Redone."); } };
+  // Two quick presses can land before the page redraws, so both read the address and the stored history directly.
+  const shown = () => new URLSearchParams(location.search).get("q") ?? now;
+  const undo = () => { const h = useHistory.getState(), last = h.past.at(-1); if (last) { useHistory.setState({ past: h.past.slice(0, -1), future: [shown(), ...h.future] }); go(last); say("Undone."); } };
+  const redo = () => { const h = useHistory.getState(), next = h.future[0]; if (next) { useHistory.setState({ past: [...h.past, shown()], future: h.future.slice(1) }); go(next); say("Redone."); } };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || (e.target as Element).closest("input,textarea,dialog")) return;
@@ -72,7 +74,8 @@ function Workspace({ spec, dict, saved }: { spec: Spec; dict: Dict; saved: strin
     const rows = (spec.col ? ans.rowTotals : ans.rows).filter((x) => !x.sparse || !spec.row).slice(0, 30);
     saveFigure({ title: ans.text.title, scope: `${ans.text.where}, ${ans.text.year}. ${ans.text.denominator ? `Denominator: ${ans.text.denominator}.` : `Weighted ${spec.unit}.`}${rows.length === 30 ? " Top 30 groups." : ""}`, source: `Source: synthetic generator, data release ${ans.release.release_no}.`, rows: (rows.length ? rows : [ans.total]).map((x) => ({ label: x.l0 ?? "Total", value: x.value, text: said(x, { spec, metric }) })) }, type).then(() => say("Image ready."), (e) => say(message(e), true));
   };
-  const chartOf = spec.col && dict.get(spec.col)?.kind === "number" ? dict.get(spec.col)! : null;
+  // While a new answer is on its way, the layout follows the answer still on screen.
+  const drawn = ans?.spec.col ? dict.get(ans.spec.col) : undefined, chartOf = drawn?.kind === "number" ? drawn : null;
   return (
     <DragStage {...{ spec, dict, commit }} actions={a}>
       <div className={`analyze ${listOpen ? "" : "no-list"}`}>
@@ -106,9 +109,9 @@ function Workspace({ spec, dict, saved }: { spec: Spec; dict: Dict; saved: strin
                 <div className="row wrap"><DownloadBtn url={`/api/analyze/export.csv?${new URLSearchParams({ q: now })}`}>Export results</DownloadBtn><Menu label="Share and print" kind="line" icon="link" choices={[{ label: "Copy analysis link", onPick: () => void copyText(location.origin + analyzeLink(spec), "Link copied. It holds the question only.") }, { label: "Save chart as PNG", onPick: () => image("png") }, { label: "Save chart as SVG", onPick: () => image("svg") }, { label: "Print or save as PDF", onPick: () => print() }]} /></div></div>
               <div className={`views v-${spec.view}`}>
                 {(spec.view === "split" || spec.view === "map") && <div className="view-map"><ResultMap spec={spec} dict={dict} mark={mark} pick={setMark} setLayers={(layers) => commit({ ...spec, layers })} /></div>}
-                {(spec.view === "split" || spec.view === "bars") && <div className="view-chart"><h3>{dict.get(spec.row ?? "")?.label ?? "Total"}{spec.col ? ", all columns together" : ""}</h3><ResultChart a={ans} dict={dict} mark={mark} pick={setMark} />
+                {(spec.view === "split" || spec.view === "bars") && <div className="view-chart"><h3>{dict.get(ans.spec.row ?? "")?.label ?? "Total"}{ans.spec.col ? ", all columns together" : ""}</h3><ResultChart a={ans} dict={dict} mark={mark} pick={setMark} />
                   {chartOf && <><h3>{chartOf.key === "age" ? "Single year of age" : chartOf.label}</h3><NumberColumns a={ans} rows={ans.colTotals} axis="1" field={chartOf} mark={mark} pick={setMark} /></>}</div>}
-                {(spec.view === "split" || spec.view === "table") && <div className="view-table"><h3>{spec.col ? "Cross-tab" : "Table"}</h3>{spec.col && spec.row ? <CrossTab a={ans} dict={dict} mark={mark} pick={setMark} /> : <div className="scroll" tabIndex={0} role="region" aria-label="Results table"><ResultTable a={ans} dict={dict} mark={mark} pick={setMark} /></div>}</div>}
+                {(spec.view === "split" || spec.view === "table") && <div className="view-table"><h3>{ans.spec.col ? "Cross-tab" : "Table"}</h3>{ans.spec.col && ans.spec.row ? <CrossTab a={ans} dict={dict} mark={mark} pick={setMark} /> : <div className="scroll" tabIndex={0} role="region" aria-label="Results table"><ResultTable a={ans} dict={dict} mark={mark} pick={setMark} /></div>}</div>}
                 {spec.view === "trend" && <div className="view-table"><TrendView spec={spec} dict={dict} goYear={(year) => commit({ ...spec, year }, `Snapshot ${year}.`)} />{spec.layers.includes("history") && <HistoryBeside counties={spec.counties} />}</div>}
               </div>
               <p className="print-only">{ans.text.formula} Data release {ans.release.release_no}. {DISCLOSURE} Independent demo.</p>

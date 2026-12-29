@@ -70,17 +70,17 @@ def create_app(settings: Settings) -> Gate:
         api.include_router(r.router)
 
     # Only files that exist in the finished build are served, by exact path. Source maps are never included.
+    # The list is read again when the build changes, so a rebuild needs no restart.
     dist = settings.web
-    files = (
-        {
-            "/" + p.relative_to(dist).as_posix(): p
-            for p in dist.rglob("*")
-            if p.is_file() and p.suffix in TYPES and p.name != "index.html"
-        }
-        if dist.exists()
-        else {}
-    )
     index: Path = dist / "index.html"
+    build: dict = {"stamp": None, "files": {}}
+
+    def files() -> dict[str, Path]:
+        stamp = index.stat().st_mtime_ns if index.exists() else None
+        if stamp != build["stamp"]:
+            found = (p for p in dist.rglob("*") if p.is_file() and p.suffix in TYPES and p.name != "index.html")
+            build.update(stamp=stamp, files={"/" + p.relative_to(dist).as_posix(): p for p in found})
+        return build["files"]
 
     def shell(status: int = 200) -> Response:
         if not index.exists():
@@ -93,7 +93,7 @@ def create_app(settings: Settings) -> Gate:
     def site(path: str) -> Response:
         if path.startswith("api/") or path == "api":
             return JSONResponse({"error": "Not found"}, 404)
-        if found := files.get("/" + path):
+        if found := files().get("/" + path):
             return FileResponse(found, media_type=TYPES[found.suffix])
         return shell(200 if PAGES.match("/" + path) else 404)
 

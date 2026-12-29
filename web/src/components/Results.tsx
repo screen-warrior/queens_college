@@ -33,16 +33,24 @@ export function Headline({ a, metric }: { a: Answer; metric?: Field | null }) {
   );
 }
 
+/** For a number, empty groups before the first and after the last answer say nothing. Gaps in between stay. */
+function trim(list: Cell[], g: "g0" | "g1", f: Field): Cell[] {
+  if (f.kind !== "number") return list;
+  const some = (r: Cell) => !!r.matched || !!r.missing || !!r.suppressed, numbers = list.filter((r) => typeof r[g] === "number");
+  const first = numbers.findIndex(some), last = numbers.findLastIndex(some);
+  return first < 0 ? list : [...numbers.slice(first, last + 1), ...list.filter((r) => typeof r[g] !== "number")];
+}
+const ranked = (a: Answer, list: Cell[], f: Field) => (f.kind === "number" || a.spec.order !== "value" ? list : [...list].sort((x, y) => Number(isSpecial(x.g0)) - Number(isSpecial(y.g0)) || (y.value ?? -1) - (x.value ?? -1)));
 export function ResultChart({ a, dict, mark, pick }: { a: Answer; dict: Dict; mark: Mark | null; pick?: Pick }) {
   const row = dict.get(a.spec.row ?? ""), metric = dict.get(a.spec.metric ?? "");
   if (!row) return <p className="hint">Add a field to Rows to split this figure into groups.</p>;
-  const rows = a.spec.col ? a.rowTotals : a.rows, on = mark?.field === row.key ? String(mark.code) : null;
+  const rows = a.spec.col ? ranked(a, a.rowTotals, row) : a.rows, on = mark?.field === row.key ? String(mark.code) : null;
   const choose = pick && ((id: string) => { const r = rows.find((x) => String(x.g0) === id); if (r) pick(on === id ? null : { field: row.key, code: r.g0!, label: r.l0! }); });
   if (row.kind === "number") return <NumberColumns a={a} rows={rows} axis="0" field={row} mark={mark} pick={pick} />;
   return <Bars caption={a.text.title} selected={on} onPick={choose} bars={rows.map((r) => ({ id: String(r.g0), label: r.l0!, value: r.value, text: said(r, { spec: a.spec, metric }), sparse: r.sparse, special: isSpecial(r.g0), note: r.denominator ? `${num(r.matched)} of ${num(r.denominator)}` : undefined }))} />;
 }
 export function NumberColumns({ a, rows, axis, field, mark, pick }: { a: Answer; rows: Cell[]; axis: "0" | "1"; field: Field; mark: Mark | null; pick?: Pick }) {
-  const g = `g${axis}` as "g0" | "g1", cols = rows.filter((r) => typeof r[g] === "number" && (r.value ?? 0) >= 0).map((r) => ({ id: Number(r[g]), label: field.key === "age" ? `Age ${r[g]}` : `${field.label} ${r[g]}`, value: r.value ?? 0, text: said(r, { spec: a.spec }) }));
+  const g = `g${axis}` as "g0" | "g1", cols = trim(rows, g, field).filter((r) => typeof r[g] === "number" && (r.value ?? 0) >= 0).map((r) => ({ id: Number(r[g]), label: field.key === "age" ? `Age ${r[g]}` : `${field.label} ${r[g]}`, value: r.value ?? 0, text: said(r, { spec: a.spec }) }));
   return <Columns cols={cols} caption={`${a.text.title}, by ${field.label.toLowerCase()}`} selected={mark?.field === field.key ? Number(mark.code) : null} onPick={pick && ((id) => pick(mark?.field === field.key && mark.code === id ? null : { field: field.key, code: id, label: field.key === "age" ? `age ${id}` : `${field.label} ${id}` }))} />;
 }
 
@@ -65,7 +73,7 @@ export function CrossTab({ a, dict, mark, pick }: { a: Answer; dict: Dict; mark:
   const row = dict.get(a.spec.row!)!, col = dict.get(a.spec.col!)!, metric = dict.get(a.spec.metric ?? "");
   const cells = useMemo(() => new Map(a.rows.map((r) => [`${r.g0}|${r.g1}`, r])), [a.rows]);
   const breaks = useMemo(() => breaksFor(a.rows.map((r) => r.value)), [a.rows]);
-  const keep = (list: Cell[], g: "g0" | "g1") => list.filter((r) => !isSpecial(r[g]) || r.matched || r.missing), cols = keep(a.colTotals, "g1"), rows = keep(a.rowTotals, "g0");
+  const keep = (list: Cell[], g: "g0" | "g1") => list.filter((r) => !isSpecial(r[g]) || r.matched || r.missing), cols = trim(keep(a.colTotals, "g1"), "g1", col), rows = ranked(a, trim(keep(a.rowTotals, "g0"), "g0", row), row);
   const shown = all ? rows : rows.slice(0, 20), tell = (r: Cell) => said(r, { spec: a.spec, metric });
   const head = (f: Field, code: Code, label: string) => pick && code !== "~na" ? <button type="button" className="textlink" aria-pressed={mark?.field === f.key && mark.code === code} onClick={() => pick({ field: f.key, code, label })}>{label}</button> : label;
   return (

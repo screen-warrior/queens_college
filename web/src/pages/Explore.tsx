@@ -102,7 +102,7 @@ export function Explore() {
               {place && !group && <PlaceCard p={place} data={found.data} names={names} onClose={() => setPlace(null)} />}
             </div>
             <div className="stage-key">
-              <div><p className="scope"><b>{title}</b>, {v.year}, {scope}</p>
+              <div><p className="scope"><b>{title}</b>, {v.then ? `${Math.min(v.then, v.year)} and ${Math.max(v.then, v.year)}` : v.year}, {scope}</p>
                 {mode === "counties" ? <Legend breaks={breaks} format={(n) => pct(n)} title="Percent" compact /> : mode === "heat" ? <div className="heatkey"><span>Lower</span><i /><span>Higher</span></div> : mode === "circles" ? <div className="circlekey">{[0.1, 0.4, 1].map((q) => <span key={q}><i style={{ width: 52 * Math.sqrt(q), height: 52 * Math.sqrt(q) }} />{num(Math.round((circleMax * q) / 1000) * 1000)}</span>)}</div> : <p className="hint">Filled circles hold several areas. Open circles are single areas.</p>}
                 {v.overlays.length > 0 && <ul className="overlay-key" aria-label="Layers shown">{v.overlays.map((o) => <li key={o}><i className={`key ${LAYERS[o].key}`} />{LAYERS[o].name}</li>)}</ul>}
               </div>
@@ -117,7 +117,7 @@ export function Explore() {
           <section className={`dock ${open ? "" : "shut"}`} aria-label="Details">
             <div className="dock-head"><Segmented label="Panel" value={tab} options={[{ id: "evidence", label: "Evidence" }, { id: "layers", label: `Layers${v.overlays.length ? ` (${v.overlays.length})` : ""}` }, { id: "table", label: "Table" }]} onPick={(t) => { setTab(t); setOpen(true); }} /><Btn kind="quiet" icon={open ? "down" : "up"} hideLabel className="only-small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Collapse panel" : "Expand panel"}</Btn></div>
             <div className="dock-body" hidden={!open}>
-              {tab === "evidence" && (v.county ? <Evidence county={v.county} compare={v.compare} year={v.year} setYear={setYear} theme={themed ? themeQ.data : undefined} themeTitle={title} pickCompare={(f) => go({ compare: f })} /> : <Statewide counties={list} state={atlas.data?.state ?? []} year={v.year} setYear={setYear} select={select} />)}
+              {tab === "evidence" && (v.county ? <Evidence county={v.county} compare={v.compare} year={v.year} setYear={setYear} theme={themed ? themeQ.data : undefined} themeTitle={title} pickCompare={(f) => go({ compare: f })} /> : <Statewide counties={list} state={atlas.data?.state ?? []} year={v.year} setYear={setYear} select={select} theme={themed ? themeQ.data : undefined} themeTitle={title} />)}
               {tab === "layers" && <LayersPanel on={v.overlays} change={(o) => go({ overlays: o.join(",") })} found={found} map={map} county={v.county} names={names} />}
               {tab === "table" && (areas ? <ZoneTable zones={limit ? zones.filter((z) => limit.includes(z.fips)) : zones} names={names} select={select} /> : <CountyTable counties={list} year={v.year} selected={v.county} select={select} theme={themed ? themeQ.data : undefined} title={title} />)}
             </div>
@@ -132,12 +132,14 @@ function YearTable({ rows, a, b }: { rows: [string, Point[] | undefined][]; a: n
   return <table className="tight"><caption>Share in {a} and {b}</caption><thead><tr><th scope="col">Area</th><th scope="col">{a}</th><th scope="col">{b}</th><th scope="col">Difference</th></tr></thead><tbody>{rows.map(([n, s]) => { const x = s?.find((p) => p.year === a)?.share, y = s?.find((p) => p.year === b)?.share; return <tr key={n}><th scope="row">{n}</th><td>{pct(x)}</td><td>{pct(y)}</td><td>{x != null && y != null ? `${signed(y - x)} points` : "–"}</td></tr>; })}</tbody></table>;
 }
 
-function Statewide({ counties, state, year, setYear, select }: { counties: County[]; state: Point[]; year: number; setYear: (y: number) => void; select: (f: string) => void }) {
+function Statewide({ counties, state, year, setYear, select, theme, themeTitle }: { theme?: Answer; themeTitle: string; counties: County[]; state: Point[]; year: number; setYear: (y: number) => void; select: (f: string) => void }) {
   const now = state.find((s) => s.year === year);
   const bars = counties.map((c) => ({ id: c.fips, label: c.name, value: c.series.find((s) => s.year === year)?.share ?? null })).sort((a, b) => (b.value ?? 0) - (a.value ?? 0)).map((b) => ({ ...b, text: pct(b.value) }));
+  const ranked = (theme?.rows ?? []).filter((r) => r.g0 !== null && r.g0 !== undefined).map((r) => ({ id: String(r.g0), label: r.l0 ?? "", value: r.value, text: pct(r.value), sparse: r.sparse })).sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
   return (
     <div className="evidence">
       <h2>New York State</h2>
+      {theme && <><p className="figure"><span className="big">{pct(theme.total.value)}</span><span>{themeTitle}. {num(theme.total.matched)} of {num(theme.total.denominator)} {theme.text.unit} with a known answer.</span></p><h3>Highest percentages in {year}</h3><Bars bars={ranked} caption={`Counties by ${themeTitle}`} onPick={select} first={8} /><h3>Sample AAPI group</h3></>}
       <p className="figure"><span className="big">{pct(now?.share)}</span><span>{num(now?.aapi)} of {num(now?.total)} residents in {year}</span></p>
       <p>Choose a county on the map, in the list above or below.</p>
       <h3>Highest shares in {year}</h3><Bars bars={bars} caption={`Counties by share in ${year}`} onPick={select} first={8} />

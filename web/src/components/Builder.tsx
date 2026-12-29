@@ -128,7 +128,7 @@ function RuleChip({ rule, path, spec, dict, a, commit }: { rule: Rule; path: Pat
   const c = chip(rule, dict);
   return (
     <div className={`chip ${isDragging ? "lifted" : ""}`} data-chip={rule.field}>
-      <button type="button" ref={setNodeRef} {...listeners} className="chip-main" aria-label={`Edit ${c.name}: ${c.value}`} onClick={() => a.edit(path)}><Icon name="grip" size={13} /><span>{c.name}</span><b>{c.value}</b></button>
+      <button type="button" ref={setNodeRef} {...listeners} className="chip-main" aria-label={`${c.name} ${c.value}, edit`} onClick={() => a.edit(path)}><Icon name="grip" size={13} /><span>{c.name}</span> <b>{c.value}</b></button>
       <Menu label={`Move or remove ${c.name}`} icon="dots" hideLabel choices={moves} />
     </div>
   );

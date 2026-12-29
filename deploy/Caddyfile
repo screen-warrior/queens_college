@@ -1,0 +1,8 @@
+{$ATLAS_HOST} {
+	encode zstd gzip
+	reverse_proxy atlas:8000 {
+		# Replace anything the visitor sent, so the address used for the sign-in limit can't be forged.
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto https
+	}
+}

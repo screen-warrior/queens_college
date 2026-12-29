@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import os
+
 import pytest
 from conftest import KEY, ORIGIN, WRITE, client, sign_in
 from fastapi.routing import APIRoute
+from starlette.testclient import TestClient
 
 from atlas.config import settings
 from atlas.gate import COOKIE, Gate
@@ -217,3 +220,29 @@ def test_websockets_are_closed(app):
 
     with pytest.raises(WebSocketDisconnect), sign_in(client(app)).websocket_connect("/ws"):
         pass
+
+
+def test_a_new_build_is_served_without_a_restart(make, tmp_path):
+    c = sign_in(client(make()))
+    web = tmp_path / "web"
+    assert c.get("/assets/app.js").status_code == 200
+    (web / "assets" / "app.js").unlink()
+    (web / "assets" / "next.js").write_text("1")
+    (web / "index.html").write_text("<!doctype html><title>next</title>")
+    os.utime(web / "index.html", ns=(1, 1))
+    assert c.get("/assets/next.js").status_code == 200
+    assert c.get("/assets/app.js").status_code == 404
+
+
+def test_behind_the_proxy_only_forwarded_https_on_the_right_host_gets_in(make):
+    app = make(behind_proxy=True)
+    c = TestClient(app, base_url=ORIGIN.replace("https", "http"), raise_server_exceptions=False)
+    ahead = {"X-Forwarded-Proto": "https", "X-Forwarded-For": "203.0.113.9"}
+    assert c.get("/", headers={"Accept": "text/html"}).status_code == 400
+    assert c.get("/", headers={**ahead, "Host": "other.example"}).status_code == 400
+    assert c.get("/", headers={**ahead, "Accept": "text/html"}).status_code == 401
+    bad = {**ahead, **WRITE, "X-API-Key": "wrong"}
+    assert [c.post("/api/session", headers=bad).status_code for _ in range(6)] == [401] * 5 + [429]
+    # One visitor's mistakes don't lock out another, and a forged first hop is ignored.
+    other = {**ahead, **WRITE, "X-API-Key": KEY, "X-Forwarded-For": "203.0.113.9, 198.51.100.4"}
+    assert c.post("/api/session", headers=other).status_code == 200
