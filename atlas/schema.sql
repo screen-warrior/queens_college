@@ -93,15 +93,15 @@ CREATE VIEW item_context AS
  FROM item i JOIN exhibit e USING(exhibit_id) JOIN place p USING(place_id) JOIN county c ON c.fips=p.county_fips;
 -- Typed nodes keep the place Flushing apart from the subject Flushing.
 CREATE VIEW catalog(doc_id,kind,title,county_fips,body) AS
- SELECT 'county:'||fips,'county',name||' County',fips,name||' County New York '||fips||' '||alias||' '||region FROM county
- UNION ALL SELECT 'place:'||p.place_id,'place',p.name,p.county_fips,c.name||' '||p.name FROM place p JOIN county c ON c.fips=p.county_fips
- UNION ALL SELECT 'exhibit:'||e.exhibit_id,'exhibit',e.title,p.county_fips,e.introduction||' '||COALESCE(e.title_other,'')||' '||e.theme||' '||p.name||' '||c.name FROM exhibit e JOIN place p USING(place_id) JOIN county c ON c.fips=p.county_fips
- UNION ALL SELECT 'item:'||i.item_id,'item',i.title,i.county_fips,i.description||' '||COALESCE(i.excerpt,'')||' '||i.creator||' '||i.place||' '||i.county||' '||i.year||' '||i.kind||' '||i.item_id||' '||COALESCE((SELECT group_concat(s.label,' ') FROM item_subject k JOIN subject s USING(subject_id) WHERE k.item_id=i.item_id),'') FROM item_context i
+ SELECT 'county:'||fips,'county',name||' County',fips,name||' County, New York'||char(10)||fips||char(10)||alias||char(10)||region FROM county
+ UNION ALL SELECT 'place:'||p.place_id,'place',p.name,p.county_fips,p.name||', '||c.name||' County' FROM place p JOIN county c ON c.fips=p.county_fips
+ UNION ALL SELECT 'exhibit:'||e.exhibit_id,'exhibit',e.title,p.county_fips,e.introduction||char(10)||COALESCE(e.title_other,'')||char(10)||e.theme||char(10)||p.name||', '||c.name FROM exhibit e JOIN place p USING(place_id) JOIN county c ON c.fips=p.county_fips
+ UNION ALL SELECT 'item:'||i.item_id,'item',i.title,i.county_fips,i.description||char(10)||COALESCE(i.excerpt,'')||char(10)||i.creator||char(10)||i.place||', '||i.county||char(10)||i.kind||', '||i.year||char(10)||i.item_id||char(10)||COALESCE((SELECT group_concat(s.label,', ') FROM item_subject k JOIN subject s USING(subject_id) WHERE k.item_id=i.item_id),'') FROM item_context i
  UNION ALL SELECT 'subject:'||s.subject_id,'subject',s.label,NULL,s.label FROM subject s WHERE EXISTS(SELECT 1 FROM item_subject t WHERE t.subject_id=s.subject_id)
- UNION ALL SELECT 'organization:'||o.org_id,'organization',o.name,(SELECT county_fips FROM site WHERE org_id=o.org_id ORDER BY site_id LIMIT 1),o.about||' '||COALESCE((SELECT group_concat(DISTINCT v.label) FROM site s JOIN offering f USING(site_id) JOIN service v USING(service_id) WHERE s.org_id=o.org_id),'') FROM organization o
+ UNION ALL SELECT 'organization:'||o.org_id,'organization',o.name,(SELECT county_fips FROM site WHERE org_id=o.org_id ORDER BY site_id LIMIT 1),o.about||char(10)||COALESCE((SELECT group_concat(DISTINCT v.label) FROM site s JOIN offering f USING(site_id) JOIN service v USING(service_id) WHERE s.org_id=o.org_id),'') FROM organization o
  UNION ALL SELECT 'service:'||service_id,'service',label,NULL,label||' community service' FROM service
- UNION ALL SELECT 'dataset:demo','dataset','County population snapshots',NULL,'Synthetic AAPI population data 2014 2016 2018 2020 2022 2024 dictionary methodology share'
- UNION ALL SELECT 'report:state','report','AAPI communities across New York',NULL,'Statewide report summary comparison methodology';
+ UNION ALL SELECT 'dataset:demo','dataset','County population snapshots',NULL,'Synthetic AAPI population data for 2014, 2016, 2018, 2020, 2022 and 2024'||char(10)||'dictionary, methodology, share'
+ UNION ALL SELECT 'report:state','report','AAPI communities across New York',NULL,'Statewide report with a summary, comparison and methodology';
 CREATE VIEW links(src,relation,dst) AS
  SELECT 'place:'||place_id,'is in','county:'||county_fips FROM place
  UNION ALL SELECT 'exhibit:'||exhibit_id,'is set in','place:'||place_id FROM exhibit

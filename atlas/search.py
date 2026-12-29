@@ -43,8 +43,12 @@ def _matches(terms: list[str]) -> tuple[str, list[str]]:
     )
 
 
+SEP = re.compile(r"\s*\n\s*")
+
+
 def snippet(text: str, terms: list[str], width: int = 170) -> list[dict]:
     """Return plain segments with a hit flag. The browser never receives HTML from here."""
+    text = SEP.sub(" · ", text.strip())
     spans = [(m.start(), m.end()) for m in WORD.finditer(text) if any(fold(m.group()).startswith(t) for t in terms)]
     start = max(0, spans[0][0] - 50) if spans else 0
     if start:

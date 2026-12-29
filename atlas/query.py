@@ -466,16 +466,7 @@ def say_leaf(leaf: Leaf, names: dict[str, str]) -> str:
     said = [label(f, c, names) for c in codes]
     if f.kind == "flag" and not f.phrase:
         return f"with “{f.label}” marked {' or '.join(said).lower()}"
-    lower = f.key in (
-        "employment",
-        "tenure",
-        "aapi",
-        "degree_field_1",
-        "occupation",
-        "industry",
-        "education",
-        "english_proficiency",
-    )
+    lower = f.key in F.SPOKEN_LOWER
     text = " or ".join(s[0].lower() + s[1:] if lower else s for s in said)
     return f.phrase.replace("{v}", text) if f.phrase else f"with {f.label.lower()}: {text}"
 

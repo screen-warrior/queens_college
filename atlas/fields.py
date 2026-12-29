@@ -1135,6 +1135,12 @@ BY_KEY = {f.key: f for f in FIELDS}
 GROUPABLE_NUMBERS = {"age", "household_size", "vehicle_count", "bedroom_count", "room_count", "major_race_group_count"}
 
 
+# Option names that read as ordinary words inside a sentence.
+SPOKEN_LOWER = frozenset(
+    "employment tenure aapi degree_field_1 occupation industry education english_proficiency".split()
+)
+
+
 def can_group(f: Field) -> bool:
     return f.groupable and (f.kind != "number" or f.key in GROUPABLE_NUMBERS)
 
@@ -1160,6 +1166,8 @@ def public_dictionary() -> list[dict]:
             "groupable": can_group(f),
             "metric": f.is_metric,
             "sensitive": f.sensitive,
+            "phrase": f.phrase,
+            "lower": f.key in SPOKEN_LOWER,
             "stage": f.stage,
             "acs": f.acs,
             "source": "Synthetic generator, seed in the release manifest",

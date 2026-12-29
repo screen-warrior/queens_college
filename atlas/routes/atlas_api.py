@@ -227,7 +227,7 @@ def report(request: Request, start: Year = "2020", end: Year = "2024", spotlight
         up, moved = sum(r["points"] > 0 for r in rows), s1["share"] - s0["share"]
         summary = [
             f"In the {b} sample, {s1['aapi']:,} of New York’s {s1['total']:,} residents are in the AAPI group. That is {s1['share']:.1f}% of the state.",
-            f"The share {'rose' if moved > 0 else 'fell'} by {abs(moved):.1f} percentage points from {a}, and the count changed by {s1['aapi'] - s0['aapi']:+,}. The share went up in {up} of 62 counties.",
+            f"The share {'rose' if moved > 0 else 'fell'} by {abs(moved):.1f} percentage points from {a}, and the count {'rose' if s1['aapi'] > s0['aapi'] else 'fell'} by {abs(s1['aapi'] - s0['aapi']):,}. The share went up in {up} of 62 counties.",
             f"{top['name']} County has the highest share, at {top['s1']:.1f}%. {most['name']} County added the most people, {most['added']:,}.",
             f"Five counties ({', '.join(r['name'] for r in five[:-1])} and {five[-1]['name']}) hold {100 * sum(r['a1'] for r in five) / s1['aapi']:.0f}% of the statewide group.",
         ]
@@ -447,16 +447,26 @@ def history(
 def organizations(
     request: Request,
     county: Annotated[str | None, Query(pattern=r"^36\d{3}$")] = None,
+    service: Annotated[str | None, Query(pattern=r"^[a-z]{2,20}$")] = None,
     page: Annotated[int, Query(ge=1, le=500)] = 1,
 ):
     with reading(cfg(request).db) as db:
-        where = "WHERE ? IS NULL OR EXISTS(SELECT 1 FROM site s WHERE s.org_id=o.org_id AND s.county_fips=?)"
-        total = db.execute(f"SELECT COUNT(*) FROM organization o {where}", (county, county)).fetchone()[0]
+        # Both filters must hold at the same site.
+        where = """WHERE EXISTS(SELECT 1 FROM site s WHERE s.org_id=o.org_id AND (?1 IS NULL OR s.county_fips=?1)
+            AND (?2 IS NULL OR EXISTS(SELECT 1 FROM offering f WHERE f.site_id=s.site_id AND f.service_id=?2)))"""
+        total = db.execute(f"SELECT COUNT(*) FROM organization o {where}", (county, service)).fetchone()[0]
         rows = db.execute(
-            f"SELECT o.org_id,o.name,o.about,(SELECT COUNT(*) FROM site s WHERE s.org_id=o.org_id) AS sites FROM organization o {where} ORDER BY o.name LIMIT 24 OFFSET ?",
-            (county, county, (page - 1) * 24),
+            f"SELECT o.org_id,o.name,o.about,(SELECT COUNT(*) FROM site s WHERE s.org_id=o.org_id) AS sites FROM organization o {where} ORDER BY o.name LIMIT 24 OFFSET ?3",
+            (county, service, (page - 1) * 24),
         )
-        return {"total": total, "page": page, "size": 24, "organizations": [dict(r) for r in rows], "synthetic": True}
+        return {
+            "total": total,
+            "page": page,
+            "size": 24,
+            "organizations": [dict(r) for r in rows],
+            "services": [dict(r) for r in db.execute("SELECT service_id AS code,label FROM service ORDER BY label")],
+            "synthetic": True,
+        }
 
 
 @router.get("/api/organizations/{org_id}")

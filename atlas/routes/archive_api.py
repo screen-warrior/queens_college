@@ -276,5 +276,5 @@ def connections(request: Request, node_id: str, page: Annotated[int, Query(ge=1,
                     (node_id,),
                 )
             ]
-        n["body"] = n["body"][:260]
+        n["body"] = n["body"].split("\n")[0]
         return {"node": n, "counties": counties, **neighbors(db, node_id, page), "synthetic": True}

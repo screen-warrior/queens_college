@@ -103,6 +103,7 @@ def build_community(db: sqlite3.Connection, rng: np.random.Generator, features: 
         home = fips[rng.choice(62, p=p)] if i > 62 else fips[i - 1]
         picks = rng.choice(len(SERVICES), int(rng.integers(2, 5)), replace=False).tolist()
         words = ", ".join(SERVICES[k][1].lower() for k in picks[:-1]) + " and " + SERVICES[picks[-1]][1].lower()
+        words = words.replace("english", "English")
         db.execute(
             "INSERT INTO organization VALUES(?,?,?,?,1)",
             (
