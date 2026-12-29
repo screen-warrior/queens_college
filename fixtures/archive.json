@@ -1,0 +1,374 @@
+[
+  {
+    "id": "DEMO-001",
+    "exhibit_id": "EX01",
+    "county_fips": "36081",
+    "neighborhood": "Jackson Heights",
+    "synthetic": true,
+    "dc": {
+      "title": "The sign painter’s sketchbook",
+      "creator": "Fictional neighborhood workshop 1",
+      "subject": [
+        "Storefronts",
+        "Jackson Heights"
+      ],
+      "description": "An illustrated notebook shows three possible layouts for the same storefront sign.",
+      "publisher": "Synthetic demo collection",
+      "contributor": [
+        "Sample editorial team"
+      ],
+      "date": "1998",
+      "type": "Image",
+      "format": "image/svg+xml",
+      "identifier": "DEMO-001",
+      "source": "Original fictional demo material",
+      "language": "en",
+      "relation": "EX01",
+      "coverage": "Jackson Heights, Queens County, NY",
+      "rights": "Synthetic demonstration item. No historical authenticity or third-party rights claim."
+    },
+    "illustration_brief": "Three rectangles in blue pencil sit above a storefront drawing. The second design reserves equal space for three lines of lettering.",
+    "sample_text": null
+  },
+  {
+    "id": "DEMO-002",
+    "exhibit_id": "EX01",
+    "county_fips": "36081",
+    "neighborhood": "Jackson Heights",
+    "synthetic": true,
+    "dc": {
+      "title": "Who gets the window?",
+      "creator": "Fictional neighborhood workshop 1",
+      "subject": [
+        "Language access",
+        "Jackson Heights"
+      ],
+      "description": "A fictional oral history transcript about arranging type in a narrow display window.",
+      "publisher": "Synthetic demo collection",
+      "contributor": [
+        "Sample editorial team"
+      ],
+      "date": "2003",
+      "type": "Text",
+      "format": "text/plain",
+      "identifier": "DEMO-002",
+      "source": "Original fictional demo material",
+      "language": "en",
+      "relation": "EX01",
+      "coverage": "Jackson Heights, Queens County, NY",
+      "rights": "Synthetic demonstration item. No historical authenticity or third-party rights claim."
+    },
+    "illustration_brief": null,
+    "sample_text": "Sample narrator, shop apprentice — My first job was measuring the glass. Every time I added a line, somebody asked me to shrink the other two. We finally cut three paper strips of equal height and tried again."
+  },
+  {
+    "id": "DEMO-003",
+    "exhibit_id": "EX01",
+    "county_fips": "36081",
+    "neighborhood": "Jackson Heights",
+    "synthetic": true,
+    "dc": {
+      "title": "Market day handbill",
+      "creator": "Fictional neighborhood workshop 1",
+      "subject": [
+        "Community events",
+        "Jackson Heights"
+      ],
+      "description": "A sample handbill connects the print shop to a weekend market.",
+      "publisher": "Synthetic demo collection",
+      "contributor": [
+        "Sample editorial team"
+      ],
+      "date": "2007",
+      "type": "Text",
+      "format": "text/plain",
+      "identifier": "DEMO-003",
+      "source": "Original fictional demo material",
+      "language": "en",
+      "relation": "EX01",
+      "coverage": "Jackson Heights, Queens County, NY",
+      "rights": "Synthetic demonstration item. No historical authenticity or third-party rights claim."
+    },
+    "illustration_brief": null,
+    "sample_text": "Saturday market · Bring a folding table and a handwritten sign. The print table will have large-letter cards and blank copies for anyone who wants to add another language."
+  },
+  {
+    "id": "DEMO-004",
+    "exhibit_id": "EX01",
+    "county_fips": "36081",
+    "neighborhood": "Jackson Heights",
+    "synthetic": true,
+    "dc": {
+      "title": "The last proof",
+      "creator": "Fictional neighborhood workshop 1",
+      "subject": [
+        "Print culture",
+        "Jackson Heights"
+      ],
+      "description": "A mock proof sheet records how three neighbors reviewed the lettering together.",
+      "publisher": "Synthetic demo collection",
+      "contributor": [
+        "Sample editorial team"
+      ],
+      "date": "2012",
+      "type": "Image",
+      "format": "image/svg+xml",
+      "identifier": "DEMO-004",
+      "source": "Original fictional demo material",
+      "language": "en",
+      "relation": "EX01",
+      "coverage": "Jackson Heights, Queens County, NY",
+      "rights": "Synthetic demonstration item. No historical authenticity or third-party rights claim."
+    },
+    "illustration_brief": "Three overlapping sheets carry correction marks in ink, rust and blue. A small checked box in the margin marks the agreed layout.",
+    "sample_text": null
+  },
+  {
+    "id": "DEMO-005",
+    "exhibit_id": "EX02",
+    "county_fips": "36081",
+    "neighborhood": "Flushing",
+    "synthetic": true,
+    "dc": {
+      "title": "A room for reading",
+      "creator": "Fictional neighborhood workshop 2",
+      "subject": [
+        "Education",
+        "Flushing"
+      ],
+      "description": "A mock floor plan turns a meeting room into a reading circle.",
+      "publisher": "Synthetic demo collection",
+      "contributor": [
+        "Sample editorial team"
+      ],
+      "date": "2001",
+      "type": "Image",
+      "format": "image/svg+xml",
+      "identifier": "DEMO-005",
+      "source": "Original fictional demo material",
+      "language": "en",
+      "relation": "EX02",
+      "coverage": "Flushing, Queens County, NY",
+      "rights": "Synthetic demonstration item. No historical authenticity or third-party rights claim."
+    },
+    "illustration_brief": "Six chairs face a low table. A shelf by the entrance holds a stack of return slips.",
+    "sample_text": null
+  },
+  {
+    "id": "DEMO-006",
+    "exhibit_id": "EX02",
+    "county_fips": "36081",
+    "neighborhood": "Flushing",
+    "synthetic": true,
+    "dc": {
+      "title": "The lending ledger",
+      "creator": "Fictional neighborhood workshop 2",
+      "subject": [
+        "Books",
+        "Flushing"
+      ],
+      "description": "A fictional ledger tracks the first week of a neighborhood book exchange.",
+      "publisher": "Synthetic demo collection",
+      "contributor": [
+        "Sample editorial team"
+      ],
+      "date": "2004",
+      "type": "Text",
+      "format": "text/plain",
+      "identifier": "DEMO-006",
+      "source": "Original fictional demo material",
+      "language": "en",
+      "relation": "EX02",
+      "coverage": "Flushing, Queens County, NY",
+      "rights": "Synthetic demonstration item. No historical authenticity or third-party rights claim."
+    },
+    "illustration_brief": null,
+    "sample_text": "Wednesday · Two picture books returned. Friday · Add a shelf label in a second language. Saturday · Reserve a copy of the illustrated dictionary for the reading circle."
+  },
+  {
+    "id": "DEMO-007",
+    "exhibit_id": "EX02",
+    "county_fips": "36081",
+    "neighborhood": "Flushing",
+    "synthetic": true,
+    "dc": {
+      "title": "A volunteer remembers",
+      "creator": "Fictional neighborhood workshop 2",
+      "subject": [
+        "Oral history",
+        "Flushing"
+      ],
+      "description": "An invented transcript describes a change in the way the reading group met.",
+      "publisher": "Synthetic demo collection",
+      "contributor": [
+        "Sample editorial team"
+      ],
+      "date": "2009",
+      "type": "Text",
+      "format": "text/plain",
+      "identifier": "DEMO-007",
+      "source": "Original fictional demo material",
+      "language": "en",
+      "relation": "EX02",
+      "coverage": "Flushing, Queens County, NY",
+      "rights": "Synthetic demonstration item. No historical authenticity or third-party rights claim."
+    },
+    "illustration_brief": null,
+    "sample_text": "Sample narrator, volunteer — At first we read aloud from the front. Then a parent asked to sit beside the children. We moved the chairs into pairs and took turns."
+  },
+  {
+    "id": "DEMO-008",
+    "exhibit_id": "EX02",
+    "county_fips": "36081",
+    "neighborhood": "Flushing",
+    "synthetic": true,
+    "dc": {
+      "title": "Bookmarks from the circle",
+      "creator": "Fictional neighborhood workshop 2",
+      "subject": [
+        "Education",
+        "Flushing"
+      ],
+      "description": "Illustrated paper bookmarks celebrate a fictional neighborhood reading group.",
+      "publisher": "Synthetic demo collection",
+      "contributor": [
+        "Sample editorial team"
+      ],
+      "date": "2016",
+      "type": "Image",
+      "format": "image/svg+xml",
+      "identifier": "DEMO-008",
+      "source": "Original fictional demo material",
+      "language": "en",
+      "relation": "EX02",
+      "coverage": "Flushing, Queens County, NY",
+      "rights": "Synthetic demonstration item. No historical authenticity or third-party rights claim."
+    },
+    "illustration_brief": "Four narrow bookmarks carry a window, a book, a paper boat and an open door.",
+    "sample_text": null
+  },
+  {
+    "id": "DEMO-009",
+    "exhibit_id": "EX03",
+    "county_fips": "36047",
+    "neighborhood": "Sunset Park",
+    "synthetic": true,
+    "dc": {
+      "title": "The delivery route",
+      "creator": "Fictional neighborhood workshop 3",
+      "subject": [
+        "Work",
+        "Sunset Park"
+      ],
+      "description": "A handmade diagram follows a cart from a loading dock to the evening stalls.",
+      "publisher": "Synthetic demo collection",
+      "contributor": [
+        "Sample editorial team"
+      ],
+      "date": "1996",
+      "type": "Image",
+      "format": "image/svg+xml",
+      "identifier": "DEMO-009",
+      "source": "Original fictional demo material",
+      "language": "en",
+      "relation": "EX03",
+      "coverage": "Sunset Park, Kings County, NY",
+      "rights": "Synthetic demonstration item. No historical authenticity or third-party rights claim."
+    },
+    "illustration_brief": "An indigo line connects five blocks, with small circles at the first and last stops.",
+    "sample_text": null
+  },
+  {
+    "id": "DEMO-010",
+    "exhibit_id": "EX03",
+    "county_fips": "36047",
+    "neighborhood": "Sunset Park",
+    "synthetic": true,
+    "dc": {
+      "title": "Before the first customer",
+      "creator": "Fictional neighborhood workshop 3",
+      "subject": [
+        "Oral history",
+        "Sunset Park"
+      ],
+      "description": "An invented oral history transcript captures a vendor’s preparations.",
+      "publisher": "Synthetic demo collection",
+      "contributor": [
+        "Sample editorial team"
+      ],
+      "date": "2002",
+      "type": "Text",
+      "format": "text/plain",
+      "identifier": "DEMO-010",
+      "source": "Original fictional demo material",
+      "language": "en",
+      "relation": "EX03",
+      "coverage": "Sunset Park, Kings County, NY",
+      "rights": "Synthetic demonstration item. No historical authenticity or third-party rights claim."
+    },
+    "illustration_brief": null,
+    "sample_text": "Sample narrator, market vendor — You could tell the hour by the shutters going up. By the time we set out the last box, the bakery across the way had already turned its sign."
+  },
+  {
+    "id": "DEMO-011",
+    "exhibit_id": "EX03",
+    "county_fips": "36047",
+    "neighborhood": "Sunset Park",
+    "synthetic": true,
+    "dc": {
+      "title": "An invitation to new vendors",
+      "creator": "Fictional neighborhood workshop 3",
+      "subject": [
+        "Community events",
+        "Sunset Park"
+      ],
+      "description": "A mock information sheet invites new vendors to a shared evening market.",
+      "publisher": "Synthetic demo collection",
+      "contributor": [
+        "Sample editorial team"
+      ],
+      "date": "2008",
+      "type": "Text",
+      "format": "text/plain",
+      "identifier": "DEMO-011",
+      "source": "Original fictional demo material",
+      "language": "en",
+      "relation": "EX03",
+      "coverage": "Sunset Park, Kings County, NY",
+      "rights": "Synthetic demonstration item. No historical authenticity or third-party rights claim."
+    },
+    "illustration_brief": null,
+    "sample_text": "Meet at the corner table before opening. Pick up a stall map and add your language to the welcome board. A volunteer will walk the route with you."
+  },
+  {
+    "id": "DEMO-012",
+    "exhibit_id": "EX03",
+    "county_fips": "36047",
+    "neighborhood": "Sunset Park",
+    "synthetic": true,
+    "dc": {
+      "title": "The closing bell",
+      "creator": "Fictional neighborhood workshop 3",
+      "subject": [
+        "Work",
+        "Sunset Park"
+      ],
+      "description": "A small printed card sets out the closing routine for the last shift.",
+      "publisher": "Synthetic demo collection",
+      "contributor": [
+        "Sample editorial team"
+      ],
+      "date": "2014",
+      "type": "Image",
+      "format": "image/svg+xml",
+      "identifier": "DEMO-012",
+      "source": "Original fictional demo material",
+      "language": "en",
+      "relation": "EX03",
+      "coverage": "Sunset Park, Kings County, NY",
+      "rights": "Synthetic demonstration item. No historical authenticity or third-party rights claim."
+    },
+    "illustration_brief": "A line illustration of a bell sits beside three boxes for folding tables, returning carts and collecting signs.",
+    "sample_text": null
+  }
+]

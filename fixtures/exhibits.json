@@ -1,0 +1,44 @@
+[
+  {
+    "id": "EX01",
+    "title": "A storefront in three languages",
+    "county_fips": "36081",
+    "neighborhood": "Jackson Heights",
+    "introduction": "Follow one fictional print shop from a pencil sketch to a block of multilingual signs. The objects tell a story about language and belonging. They do not explain a county population trend.",
+    "ordered_item_ids": [
+      "DEMO-001",
+      "DEMO-002",
+      "DEMO-003",
+      "DEMO-004"
+    ],
+    "synthetic": true
+  },
+  {
+    "id": "EX02",
+    "title": "A library after hours",
+    "county_fips": "36081",
+    "neighborhood": "Flushing",
+    "introduction": "Four sample records trace how a room could become a place to exchange books, languages and teaching materials.",
+    "ordered_item_ids": [
+      "DEMO-005",
+      "DEMO-006",
+      "DEMO-007",
+      "DEMO-008"
+    ],
+    "synthetic": true
+  },
+  {
+    "id": "EX03",
+    "title": "Routes to the evening market",
+    "county_fips": "36047",
+    "neighborhood": "Sunset Park",
+    "introduction": "An illustrative exhibit follows the people, printed directions and working routines behind a fictional neighborhood market.",
+    "ordered_item_ids": [
+      "DEMO-009",
+      "DEMO-010",
+      "DEMO-011",
+      "DEMO-012"
+    ],
+    "synthetic": true
+  }
+]

@@ -1,0 +1,24 @@
+[project]
+name = "aapi-atlas"
+version = "1.0.0"
+description = "New York AAPI Atlas & Archive. Independent demo with synthetic data."
+requires-python = ">=3.12"
+dependencies = ["fastapi==0.119.0", "uvicorn==0.38.0", "pydantic==2.12.0", "numpy==2.5.5", "cryptography==46.0.3"]
+
+[dependency-groups]
+dev = ["pytest==9.2.0", "pytest-xdist==3.8.0", "httpx==0.28.1", "ruff==0.14.14"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["aaari-brief"]
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S608"]
+ignore = ["E501", "S608"]  # the formatter wraps code; long SQL and prose strings stay whole
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -p no:cacheprovider"

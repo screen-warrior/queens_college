@@ -1,0 +1,495 @@
+"""Simulated staff work: data review, publication, archive editing, research requests and reset."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import BaseModel, ConfigDict, Field
+
+from ..archive_build import link_subjects
+from ..build import MUTABLE
+from ..calibrate import recalibrate
+from ..config import ROOT
+from ..db import connect, reading, release, writing
+from ..fields import BY_KEY
+from ..importer import clean, now, preview, publish, verify
+from ..query import Compiler, Spec
+from ..search import reindex
+from .archive_api import full_item
+from .common import cfg, csv_file, missing
+
+router = APIRouter(prefix="/api/staff")
+MAX_UPLOAD = 1_000_000
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+# ---------- data review ----------
+
+
+def current(db: sqlite3.Connection) -> sqlite3.Row | None:
+    return db.execute("SELECT * FROM import_batch ORDER BY batch_id DESC LIMIT 1").fetchone()
+
+
+def batch_view(db: sqlite3.Connection) -> dict:
+    b = current(db)
+    out = {
+        "release": release(db),
+        "history": [
+            dict(r) for r in db.execute("SELECT release_no,at,note,changed_rows FROM release_log ORDER BY id DESC")
+        ],
+        "batch": None,
+        "synthetic": True,
+    }
+    if b:
+        r = json.loads(b["report_json"])
+        out["batch"] = {
+            "id": b["batch_id"],
+            "source": b["source"],
+            "loaded_at": b["loaded_at"],
+            "status": b["status"],
+            "reviewed": bool(b["reviewed"]),
+            "incoming": r["incoming"],
+            "valid": r["valid"],
+            "ready": r["ready"],
+            **{k: r[k] for k in ("repaired", "duplicates", "conflicts", "rejected", "missing")},
+            **preview(db, r),
+        }
+    return out
+
+
+def stage(request: Request, raw: bytes, source: str) -> dict:
+    with writing(cfg(request).db) as db:
+        try:
+            report = clean(raw, dict(db.execute("SELECT fips,name FROM county").fetchall()))
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        db.execute("DELETE FROM import_batch")
+        db.execute(
+            "INSERT INTO import_batch(loaded_at,source,raw,report_json,status) VALUES(?,?,?,?,'preview')",
+            (now(), source, raw, json.dumps(report, ensure_ascii=False)),
+        )
+        return batch_view(db)
+
+
+@router.get("/import")
+def import_state(request: Request):
+    with reading(cfg(request).db) as db:
+        return batch_view(db)
+
+
+@router.post("/import/sample")
+def load_sample(request: Request):
+    return stage(request, (ROOT / "fixtures" / "incoming-v2.csv").read_bytes(), "Sample update, incoming-v2.csv")
+
+
+@router.post("/import/upload")
+async def upload(request: Request):
+    from starlette.concurrency import run_in_threadpool
+
+    if request.headers.get("content-type", "").split(";")[0].strip() != "text/csv":
+        raise HTTPException(415, "Choose a CSV file.")
+    raw = b""
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > MAX_UPLOAD:
+            raise HTTPException(413, "The file is larger than 1 MB.")
+    return await run_in_threadpool(stage, request, raw, "Uploaded file")
+
+
+def need_batch(db: sqlite3.Connection) -> sqlite3.Row:
+    b = current(db)
+    if not b:
+        raise HTTPException(409, "Load an update first.")
+    return b
+
+
+@router.get("/import/raw.csv")
+def raw_file(request: Request):
+    from fastapi.responses import Response
+
+    with reading(cfg(request).db) as db:
+        b = current(db)
+        raw = b["raw"] if b else (ROOT / "fixtures" / "incoming-v2.csv").read_bytes()
+        return Response(
+            raw,
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="incoming-update.csv"'},
+        )
+
+
+@router.get("/import/quality.csv")
+def quality(request: Request):
+    with reading(cfg(request).db) as db:
+        r = json.loads(need_batch(db)["report_json"])
+        rows: list[list] = [["row", "result", "reason", "field", "original", "proposed", "synthetic"]]
+        for kind in ("repaired", "duplicates", "conflicts", "rejected"):
+            for e in r[kind]:
+                changes = e.get("changes") or [
+                    {"field": "", "from": json.dumps(e["original"], ensure_ascii=False), "to": ""}
+                ]
+                rows += [
+                    [
+                        e["row"],
+                        {"duplicates": "duplicate removed", "rejected": "quarantined", "conflicts": "conflict"}.get(
+                            kind, kind
+                        ),
+                        e["reason"],
+                        c["field"],
+                        c["from"],
+                        c["to"],
+                        "true",
+                    ]
+                    for c in changes
+                ]
+        rows += [
+            ["", "missing", f"No row for {m['county_name']} {m['year']}", "", "", "", "true"] for m in r["missing"]
+        ]
+        return csv_file("quality-log.csv", rows)
+
+
+@router.post("/import/reviewed")
+def reviewed(request: Request):
+    with writing(cfg(request).db) as db:
+        db.execute("UPDATE import_batch SET reviewed=1 WHERE batch_id=?", (need_batch(db)["batch_id"],))
+        return batch_view(db)
+
+
+@router.delete("/import")
+def discard(request: Request):
+    with writing(cfg(request).db) as db:
+        db.execute("DELETE FROM import_batch")
+        return batch_view(db)
+
+
+class Confirm(Strict):
+    confirm: Literal[True]
+
+
+@router.post("/import/publish")
+def publish_import(request: Request, body: Confirm):
+    with writing(cfg(request).db) as db:
+        b = need_batch(db)
+        r = json.loads(b["report_json"])
+        if r["rejected"] and not b["reviewed"]:
+            raise HTTPException(409, "Review the quarantined rows before publishing.")
+        try:
+            done = publish(db, r, f"{b['source']}")
+        except ValueError as e:
+            raise HTTPException(409, str(e)) from None
+        db.execute("UPDATE import_batch SET status='published' WHERE batch_id=?", (b["batch_id"],))
+        return {**batch_view(db), "changed": done["changed"]}
+
+
+@router.get("/census")
+def census(request: Request):
+    """A field-mapping exercise. These invented values never touch the published figures."""
+    doc = json.loads((ROOT / "fixtures" / "acs5-schema-demo.json").read_text(encoding="utf-8"))
+    head, *rows = doc["response"]
+    with reading(cfg(request).db) as db:
+        names = dict(db.execute("SELECT fips,name FROM county").fetchall())
+    mapped = []
+    for r in rows:
+        v = dict(zip(head, r, strict=True))
+        geoid = v["state"] + v["county"]
+        mapped.append(
+            {
+                "geoid": geoid,
+                "name": names.get(geoid),
+                "raw": r,
+                "total": int(v["B02001_001E"]),
+                "asian_alone": int(v["B02001_005E"]),
+                "nhpi_alone": int(v["B02001_006E"]),
+                "margins": {k: v[k] for k in ("B02001_001M", "B02001_005M", "B02001_006M")},
+            }
+        )
+    keys = {m["geoid"] for m in mapped}
+    return {
+        "header": head,
+        "rows": mapped,
+        "distinct": len(keys),
+        "matched": len(keys & set(names)),
+        "source": doc["intended_source"],
+        "period": doc["example_period"],
+        "limitations": doc["limitations"],
+        "level": "County",
+        "owner": "Data analyst (sample role)",
+        "synthetic": True,
+    }
+
+
+# ---------- inspectors ----------
+
+
+class Inspect(Strict):
+    spec: Spec
+    group: Literal["match", "base"] = "match"
+    page: int = Field(1, ge=1, le=100000)
+    size: int = Field(25, ge=5, le=100)
+
+
+@router.post("/inspect")
+def inspect(request: Request, body: Inspect):
+    spec = body.spec
+    with reading(cfg(request).db) as db:
+        c = Compiler(spec, db)
+        people = spec.unit == "people"
+        marked = c.marked(["p.person_id" if people else "h.household_id"])
+        cond = "b AND k" if body.group == "match" else "b"
+        args = c.args
+        n, w = db.execute(f"SELECT COUNT(*),COALESCE(SUM(w),0) FROM ({marked}) WHERE {cond}", args).fetchone()
+        ids = [
+            r[0]
+            for r in db.execute(
+                f"SELECT g0 FROM ({marked}) WHERE {cond} ORDER BY g0 LIMIT ? OFFSET ?",
+                [*args, body.size, (body.page - 1) * body.size],
+            )
+        ]
+        asked = [
+            BY_KEY[k]
+            for k in dict.fromkeys(x.field for x in spec.leaves())
+            if BY_KEY[k].sql and (people or BY_KEY[k].unit != "person")
+        ]
+        extra = "".join(f",{f.sql} AS q{i}" for i, f in enumerate(asked))
+        marks = ",".join("?" * len(ids))
+        if people:
+            rows = db.execute(
+                f"""SELECT 'DEMO-P'||printf('%07d',p.person_id) AS id,p.age,h.year,c.name AS county,bp.label AS birthplace,
+                (SELECT group_concat(a.label,', ') FROM person_ancestry j JOIN ancestry a ON a.code=j.ancestry_code WHERE j.person_id=p.person_id) AS ancestry,
+                f.earnings,f.personal_income,h.household_income,p.employment,p.weight,h.household_id{extra} FROM person p JOIN household h USING(household_id) JOIN household_detail hd USING(household_id) JOIN zone z USING(zone_no)
+                JOIN county c ON c.fips=z.county_fips JOIN birthplace bp ON bp.code=p.birth JOIN person_finance f USING(person_id) JOIN person_detail d USING(person_id) WHERE p.person_id IN ({marks}) ORDER BY p.person_id""",
+                ids,
+            )
+        else:
+            rows = db.execute(
+                f"""SELECT 'DEMO-H'||printf('%07d',h.household_id) AS id,h.year,c.name AS county,h.household_size,h.tenure,h.household_income,hd.household_type,h.weight,h.household_id{extra}
+                FROM household h JOIN household_detail hd USING(household_id) JOIN zone z USING(zone_no) JOIN county c ON c.fips=z.county_fips WHERE h.household_id IN ({marks}) ORDER BY h.household_id""",
+                ids,
+            )
+        names = dict(db.execute("SELECT fips,name FROM county").fetchall())
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["because"] = [
+                {
+                    "label": f.label,
+                    "value": "Unknown"
+                    if (v := d.pop(f"q{i}")) is None
+                    else names.get(str(v), str(v))
+                    if f.key == "county"
+                    else f.label_of(v),
+                }
+                for i, f in enumerate(asked)
+            ]
+            for k in ("employment", "tenure", "household_type"):
+                if k in d:
+                    d[k] = (
+                        "Not applicable"
+                        if k == "employment" and d["age"] < 16
+                        else BY_KEY[k].label_of(d[k])
+                        if d[k] is not None
+                        else "Unknown"
+                    )
+            out.append(d)
+        return {
+            "rows": out,
+            "profiles": n,
+            "weight": w,
+            "page": body.page,
+            "size": body.size,
+            "unit": spec.unit,
+            "release": release(db),
+            "synthetic": True,
+        }
+
+
+@router.get("/households/{household_id}")
+def roster(request: Request, household_id: int):
+    with reading(cfg(request).db) as db:
+        rows = [
+            dict(r)
+            for r in db.execute(
+                """SELECT 'DEMO-P'||printf('%07d',person_id) AS id,member_no,relationship,age,b.label AS birthplace,l.label AS language,f.earnings,p.weight FROM person p JOIN birthplace b ON b.code=p.birth
+            LEFT JOIN language l ON l.code=p.home_language JOIN person_finance f USING(person_id) WHERE household_id=? ORDER BY member_no""",
+                (household_id,),
+            )
+        ]
+        if not rows:
+            raise missing("household")
+        for r in rows:
+            r["relationship"] = BY_KEY["relationship_to_reference"].label_of(r["relationship"])
+        return {"members": rows, "synthetic": True}
+
+
+# ---------- archive editor ----------
+
+
+class Draft(Strict):
+    description: str = Field(max_length=2000)
+    rights: str = Field(max_length=500)
+    subjects: list[Annotated[str, Field(max_length=60)]] = Field(max_length=8)
+
+
+def tidy(d: Draft) -> dict:
+    subjects, seen = [], set()
+    for s in (" ".join(x.split()) for x in d.subjects):
+        if s and s.lower() not in seen:
+            seen.add(s.lower())
+            subjects.append(s)
+    if not d.description.strip() or not d.rights.strip() or not subjects:
+        raise HTTPException(422, "Description, rights and at least one subject are required.")
+    return {"description": d.description.strip(), "rights": d.rights.strip(), "subjects": subjects}
+
+
+@router.get("/drafts")
+def drafts(request: Request):
+    with reading(cfg(request).db) as db:
+        return {
+            "drafts": [
+                {"id": r["item_id"], "saved_at": r["saved_at"], **json.loads(r["payload"])}
+                for r in db.execute("SELECT * FROM item_draft ORDER BY saved_at DESC")
+            ],
+            "release": release(db),
+        }
+
+
+@router.put("/drafts/{item_id}")
+def save_draft(request: Request, item_id: str, body: Draft):
+    payload = tidy(body)
+    with writing(cfg(request).db) as db:
+        full_item(db, item_id)
+        db.execute("REPLACE INTO item_draft VALUES(?,?,?)", (item_id, json.dumps(payload, ensure_ascii=False), now()))
+        return {"id": item_id, **payload}
+
+
+@router.delete("/drafts/{item_id}")
+def drop_draft(request: Request, item_id: str):
+    with writing(cfg(request).db) as db:
+        db.execute("DELETE FROM item_draft WHERE item_id=?", (item_id,))
+        return {"id": item_id}
+
+
+@router.post("/drafts/{item_id}/publish")
+def publish_draft(request: Request, item_id: str, body: Confirm):
+    with writing(cfg(request).db) as db:
+        row = db.execute("SELECT payload FROM item_draft WHERE item_id=?", (item_id,)).fetchone()
+        if not row:
+            raise HTTPException(409, "Save a draft first.")
+        d = json.loads(row[0])
+        link_subjects(db, item_id, d["subjects"])
+        labels = [
+            r[0]
+            for r in db.execute(
+                "SELECT label FROM item_subject JOIN subject USING(subject_id) WHERE item_id=? ORDER BY label",
+                (item_id,),
+            )
+        ]
+        dc = full_item(db, item_id)["dc"] | {"description": d["description"], "rights": d["rights"], "subject": labels}
+        db.execute("UPDATE item SET dc_json=? WHERE item_id=?", (json.dumps(dc, ensure_ascii=False), item_id))
+        db.execute("DELETE FROM subject WHERE subject_id NOT IN (SELECT subject_id FROM item_subject)")
+        db.execute("DELETE FROM item_draft WHERE item_id=?", (item_id,))
+        reindex(db)
+        db.execute("UPDATE release_info SET archive_revision=archive_revision+1")
+        return {**full_item(db, item_id), "release": release(db)}
+
+
+# ---------- research requests and milestones ----------
+
+
+@router.get("/workspace")
+def workspace(request: Request):
+    with reading(cfg(request).db) as db:
+        return {
+            "consultations": [
+                {**json.loads(r["body_json"]), "status": r["status"], "note": r["note"]}
+                for r in db.execute("SELECT * FROM consultation")
+            ],
+            "milestones": [
+                dict(r)
+                for r in db.execute(
+                    "SELECT milestone_id AS id,task,owner,due,deliverable,state FROM milestone ORDER BY milestone_id"
+                )
+            ],
+            "release": release(db),
+            "synthetic": True,
+        }
+
+
+class Request_(Strict):
+    status: Literal["Open", "In progress", "Answered"]
+    note: str = Field(max_length=2000)
+
+
+@router.put("/consultations/{key}")
+def update_consultation(request: Request, key: str, body: Request_):
+    with writing(cfg(request).db) as db:
+        if not db.execute(
+            "UPDATE consultation SET status=?,note=? WHERE consultation_id=?", (body.status, body.note.strip(), key)
+        ).rowcount:
+            raise missing("research request")
+    return workspace(request)
+
+
+class Milestone(Strict):
+    state: Literal["Pending", "In progress", "Ready for review", "Complete"]
+
+
+@router.put("/milestones/{key}")
+def update_milestone(request: Request, key: int, body: Milestone):
+    with writing(cfg(request).db) as db:
+        if not db.execute("UPDATE milestone SET state=? WHERE milestone_id=?", (body.state, key)).rowcount:
+            raise missing("milestone")
+    return workspace(request)
+
+
+# ---------- reset ----------
+
+
+@router.post("/reset")
+def reset(request: Request, body: Confirm):
+    """Put every staff-editable table back to its first state. Sign-in is not affected."""
+    s = cfg(request)
+    db = connect(s.db, write=True)
+    try:
+        db.execute("ATTACH ? AS seed", (str(s.seed),))
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("PRAGMA defer_foreign_keys=ON")
+        changed = db.execute(
+            "SELECT a.county_fips,a.year FROM observation a JOIN seed.observation b USING(county_fips,year) WHERE (a.total_residents,a.aapi_residents)<>(b.total_residents,b.aapi_residents)"
+        ).fetchall()
+        revision = db.execute("SELECT revision FROM release_info").fetchone()[0]
+        for t in reversed(MUTABLE):
+            db.execute(f"DELETE FROM main.{t}")
+        for t in MUTABLE:
+            db.execute(f"INSERT INTO main.{t} SELECT * FROM seed.{t}")
+        recalibrate(db, [tuple(r) for r in changed])
+        verify(db)
+        db.execute("UPDATE release_info SET revision=?", (revision + 1,))
+        db.execute("COMMIT")
+        return {"reset": True, "release": release(db)}
+    except BaseException:
+        if db.in_transaction:
+            db.execute("ROLLBACK")
+        raise
+    finally:
+        db.close()
+
+
+@router.get("/profile")
+def quick_check(request: Request, page: Annotated[int, Query(ge=1)] = 1):
+    """Row counts for the data owner's checklist."""
+    with reading(cfg(request).db) as db:
+        return {
+            "snapshots": [
+                dict(r)
+                for r in db.execute(
+                    "SELECT year,last_person-first_person+1 AS people,last_household-first_household+1 AS households FROM snapshot ORDER BY year"
+                )
+            ],
+            "synthetic": True,
+        }

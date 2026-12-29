@@ -1,0 +1,40 @@
+{
+  "synthetic": true,
+  "consultation": {
+    "id": "CR-07",
+    "partner": "Sample Community Research Lab (fictional)",
+    "program": "Community Researcher/Evaluator Incubator Program · sample scenario",
+    "question": "Can we compare Queens and Kings for 2024, explain the denominator and send a chart with an accessible table?",
+    "counties": [
+      "36081",
+      "36047"
+    ],
+    "year": 2024,
+    "owner": "Research analyst",
+    "status": "Open",
+    "note": "Use population share. Keep county totals separate from neighborhood archive content."
+  },
+  "project": {
+    "name": "Statewide AAPI report · demonstration",
+    "milestones": [
+      {
+        "task": "Review county input and quality log",
+        "owner": "Data analyst",
+        "due": "2027-02-02",
+        "state": "Ready for review"
+      },
+      {
+        "task": "Check maps, tables and exhibits",
+        "owner": "Editor",
+        "due": "2027-02-05",
+        "state": "In progress"
+      },
+      {
+        "task": "Publish revised statewide report",
+        "owner": "Project director",
+        "due": "2027-02-09",
+        "state": "Pending"
+      }
+    ]
+  }
+}

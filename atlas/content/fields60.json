@@ -1,0 +1,916 @@
+{
+  "version": 4,
+  "status": "Build specification only",
+  "source": "https://api.census.gov/data/2024/acs/acs5/pums/variables.html",
+  "note": "Candidate ACS references. UI types and operations describe the new synthetic demo. Review raw code values and eligibility before any real import.",
+  "fields": [
+    {
+      "key": "english_proficiency",
+      "unit": "person",
+      "stage": 1,
+      "acs_reference": "ENG",
+      "demo_type": "category",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "How well does the person speak English? Keep people who speak only English at home separate from missing responses."
+    },
+    {
+      "key": "arrival_year",
+      "unit": "person",
+      "stage": 1,
+      "acs_reference": "YOEP",
+      "demo_type": "year",
+      "operators": [
+        "eq",
+        "between",
+        "gte",
+        "lte",
+        "gt",
+        "lt",
+        "known",
+        "missing"
+      ],
+      "guide": "When did the person come to live in the US? Use the applicable population and keep unavailable years distinct."
+    },
+    {
+      "key": "school_enrollment",
+      "unit": "person",
+      "stage": 1,
+      "acs_reference": "SCH",
+      "demo_type": "category",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Which young adults are enrolled in school? Keep non-enrollment distinct from missing data."
+    },
+    {
+      "key": "degree_field_1",
+      "unit": "person",
+      "stage": 1,
+      "acs_reference": "FOD1P",
+      "demo_type": "category",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "What did degree holders study? Only apply to people with a relevant degree."
+    },
+    {
+      "key": "occupation",
+      "unit": "person",
+      "stage": 1,
+      "acs_reference": "OCCP",
+      "demo_type": "category",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Which occupations employ members of a group? Retain the source classification year."
+    },
+    {
+      "key": "industry",
+      "unit": "person",
+      "stage": 1,
+      "acs_reference": "INDP",
+      "demo_type": "category",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Which industries employ workers? An occupation and an industry describe different things."
+    },
+    {
+      "key": "hours_week",
+      "unit": "person",
+      "stage": 1,
+      "acs_reference": "WKHP",
+      "demo_type": "number",
+      "operators": [
+        "eq",
+        "between",
+        "gte",
+        "lte",
+        "gt",
+        "lt",
+        "known",
+        "missing"
+      ],
+      "guide": "How many hours do people usually work per week? Apply to the reference period."
+    },
+    {
+      "key": "weeks_year",
+      "unit": "person",
+      "stage": 1,
+      "acs_reference": "WKWN",
+      "demo_type": "number",
+      "operators": [
+        "eq",
+        "between",
+        "gte",
+        "lte",
+        "gt",
+        "lt",
+        "known",
+        "missing"
+      ],
+      "guide": "How many weeks did people work in the prior year? Define eligibility before comparing pay."
+    },
+    {
+      "key": "poverty_ratio_pct",
+      "unit": "person",
+      "stage": 1,
+      "acs_reference": "POVPIP",
+      "demo_type": "number",
+      "operators": [
+        "eq",
+        "between",
+        "gte",
+        "lte",
+        "gt",
+        "lt",
+        "known",
+        "missing"
+      ],
+      "guide": "What share falls below a chosen percentage of the poverty threshold? Do not treat the code for unavailable as zero."
+    },
+    {
+      "key": "insured",
+      "unit": "person",
+      "stage": 1,
+      "acs_reference": "HICOV",
+      "demo_type": "flag",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "How many residents have coverage? This cannot establish whether care is accessible."
+    },
+    {
+      "key": "commute_mode",
+      "unit": "person",
+      "stage": 1,
+      "acs_reference": "JWTRNS",
+      "demo_type": "category",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "How do workers get to work? Keep working at home separate."
+    },
+    {
+      "key": "commute_minutes",
+      "unit": "person",
+      "stage": 1,
+      "acs_reference": "JWMNP",
+      "demo_type": "number",
+      "operators": [
+        "eq",
+        "between",
+        "gte",
+        "lte",
+        "gt",
+        "lt",
+        "known",
+        "missing"
+      ],
+      "guide": "Who travels at least 45 minutes? Exclude inapplicable trips from the mean."
+    },
+    {
+      "key": "relationship_to_reference",
+      "unit": "member",
+      "stage": 1,
+      "acs_reference": "RELSHIPP",
+      "demo_type": "category",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "How does each member relate to the household reference person? Link within the same survey record."
+    },
+    {
+      "key": "household_size",
+      "unit": "household",
+      "stage": 1,
+      "acs_reference": "NP",
+      "demo_type": "number",
+      "operators": [
+        "eq",
+        "between",
+        "gte",
+        "lte",
+        "gt",
+        "lt",
+        "known",
+        "missing"
+      ],
+      "guide": "How many people live in the housing unit? Use a complete roster or the source count."
+    },
+    {
+      "key": "multigenerational",
+      "unit": "household",
+      "stage": 1,
+      "acs_reference": "MULTG",
+      "demo_type": "flag",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Which households include multiple generations under the chosen definition?"
+    },
+    {
+      "key": "monthly_gross_rent",
+      "unit": "household",
+      "stage": 1,
+      "acs_reference": "GRNTP",
+      "demo_type": "usd_monthly",
+      "operators": [
+        "eq",
+        "between",
+        "gte",
+        "lte",
+        "gt",
+        "lt",
+        "known",
+        "missing"
+      ],
+      "guide": "What do renters pay including applicable utilities? Preserve the dollar year."
+    },
+    {
+      "key": "rent_share_pct",
+      "unit": "household",
+      "stage": 1,
+      "acs_reference": "GRPIP",
+      "demo_type": "number",
+      "operators": [
+        "eq",
+        "between",
+        "gte",
+        "lte",
+        "gt",
+        "lt",
+        "known",
+        "missing"
+      ],
+      "guide": "What share of household income goes toward rent? Treat ratios that cannot be computed separately."
+    },
+    {
+      "key": "home_internet",
+      "unit": "household",
+      "stage": 1,
+      "acs_reference": "ACCESSINET",
+      "demo_type": "category",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Which households lack home internet access? Distinguish subscription from access."
+    },
+    {
+      "key": "fixed_broadband",
+      "unit": "household",
+      "stage": 1,
+      "acs_reference": "HISPEED",
+      "demo_type": "flag",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Which households have a high-speed fixed connection? Separate cellular plans."
+    },
+    {
+      "key": "vehicle_count",
+      "unit": "household",
+      "stage": 1,
+      "acs_reference": "VEH",
+      "demo_type": "number",
+      "operators": [
+        "eq",
+        "between",
+        "gte",
+        "lte",
+        "gt",
+        "lt",
+        "known",
+        "missing"
+      ],
+      "guide": "Which households have no vehicle available? Zero is a valid count."
+    },
+    {
+      "key": "sex_as_collected",
+      "unit": "person",
+      "stage": 2,
+      "acs_reference": "SEX",
+      "demo_type": "category",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Disaggregate where appropriate. Keep gender identity a separate, independently sourced concept."
+    },
+    {
+      "key": "marital_status",
+      "unit": "person",
+      "stage": 2,
+      "acs_reference": "MAR",
+      "demo_type": "category",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Compare household arrangements by age among eligible respondents."
+    },
+    {
+      "key": "citizenship_category",
+      "unit": "person",
+      "stage": 2,
+      "acs_reference": "CIT",
+      "demo_type": "category",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Only include for an approved research question. Never infer immigration status or publish sparse combinations."
+    },
+    {
+      "key": "prior_residence_status",
+      "unit": "person",
+      "stage": 2,
+      "acs_reference": "MIG",
+      "demo_type": "category",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Did the person live in the same home one year earlier?"
+    },
+    {
+      "key": "prior_state_or_country",
+      "unit": "person",
+      "stage": 2,
+      "acs_reference": "MIGSP",
+      "demo_type": "category",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Where did movers live a year earlier, at the resolution the release supports?"
+    },
+    {
+      "key": "annual_wages",
+      "unit": "person",
+      "stage": 2,
+      "acs_reference": "WAGP",
+      "demo_type": "usd_annual",
+      "operators": [
+        "eq",
+        "between",
+        "gte",
+        "lte",
+        "gt",
+        "lt",
+        "known",
+        "missing"
+      ],
+      "guide": "Wage and salary income, kept separate from total earnings."
+    },
+    {
+      "key": "self_employment_income",
+      "unit": "person",
+      "stage": 2,
+      "acs_reference": "SEMP",
+      "demo_type": "usd_annual",
+      "operators": [
+        "eq",
+        "between",
+        "gte",
+        "lte",
+        "gt",
+        "lt",
+        "known",
+        "missing"
+      ],
+      "guide": "Annual self-employment income. Preserve legitimate negative amounts."
+    },
+    {
+      "key": "class_of_worker",
+      "unit": "person",
+      "stage": 2,
+      "acs_reference": "COW",
+      "demo_type": "category",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Employee, self-employed or another class. Do not infer work class from reported income."
+    },
+    {
+      "key": "grade_enrolled",
+      "unit": "person",
+      "stage": 2,
+      "acs_reference": "SCHG",
+      "demo_type": "category",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Grade or level being attended, distinct from completed education."
+    },
+    {
+      "key": "degree_field_2",
+      "unit": "person",
+      "stage": 2,
+      "acs_reference": "FOD2P",
+      "demo_type": "category",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Allow a second degree field without duplicating people in totals."
+    },
+    {
+      "key": "disability_indicator",
+      "unit": "person",
+      "stage": 2,
+      "acs_reference": "DIS",
+      "demo_type": "flag",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Use only for aggregate access questions. Never infer a medical diagnosis."
+    },
+    {
+      "key": "hearing_difficulty",
+      "unit": "person",
+      "stage": 2,
+      "acs_reference": "DEAR",
+      "demo_type": "flag",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Consider accessible communication needs at group level."
+    },
+    {
+      "key": "vision_difficulty",
+      "unit": "person",
+      "stage": 2,
+      "acs_reference": "DEYE",
+      "demo_type": "flag",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Consider access to alternative formats."
+    },
+    {
+      "key": "mobility_difficulty",
+      "unit": "person",
+      "stage": 2,
+      "acs_reference": "DPHY",
+      "demo_type": "flag",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Consider mobility access, subject to the source age universe."
+    },
+    {
+      "key": "independent_living_difficulty",
+      "unit": "person",
+      "stage": 2,
+      "acs_reference": "DOUT",
+      "demo_type": "flag",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Study support needs for the applicable population."
+    },
+    {
+      "key": "private_coverage",
+      "unit": "person",
+      "stage": 2,
+      "acs_reference": "PRIVCOV",
+      "demo_type": "flag",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "A coverage flag that can overlap with public coverage."
+    },
+    {
+      "key": "public_coverage",
+      "unit": "person",
+      "stage": 2,
+      "acs_reference": "PUBCOV",
+      "demo_type": "flag",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "A person can have more than one form of coverage."
+    },
+    {
+      "key": "employer_coverage",
+      "unit": "person",
+      "stage": 2,
+      "acs_reference": "HINS1",
+      "demo_type": "flag",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Compare employer or union coverage by worker class."
+    },
+    {
+      "key": "grandparent_household",
+      "unit": "person",
+      "stage": 2,
+      "acs_reference": "GCL",
+      "demo_type": "flag",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Grandparent living with grandchildren, subject to survey eligibility."
+    },
+    {
+      "key": "grandparent_responsibility",
+      "unit": "person",
+      "stage": 2,
+      "acs_reference": "GCR",
+      "demo_type": "flag",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Distinguish responsibility for grandchildren from co-residence."
+    },
+    {
+      "key": "asian_identity_flag",
+      "unit": "person",
+      "stage": 2,
+      "acs_reference": "RACASN",
+      "demo_type": "flag",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Preserve responses including multiple races. Do not substitute birthplace."
+    },
+    {
+      "key": "native_hawaiian_flag",
+      "unit": "person",
+      "stage": 2,
+      "acs_reference": "RACNH",
+      "demo_type": "flag",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Preserve the Native Hawaiian response independently."
+    },
+    {
+      "key": "other_pacific_islander_flag",
+      "unit": "person",
+      "stage": 2,
+      "acs_reference": "RACPI",
+      "demo_type": "flag",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Preserve other Pacific Islander responses independently. Deduplicate any combined population."
+    },
+    {
+      "key": "major_race_group_count",
+      "unit": "person",
+      "stage": 2,
+      "acs_reference": "RACNUM",
+      "demo_type": "number",
+      "operators": [
+        "eq",
+        "between",
+        "gte",
+        "lte",
+        "gt",
+        "lt",
+        "known",
+        "missing"
+      ],
+      "guide": "Check overlap and report the population definition."
+    },
+    {
+      "key": "household_type",
+      "unit": "household",
+      "stage": 2,
+      "acs_reference": "HHT2",
+      "demo_type": "category",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Compare family and nonfamily structures using the release definition."
+    },
+    {
+      "key": "presence_under_18",
+      "unit": "household",
+      "stage": 2,
+      "acs_reference": "R18",
+      "demo_type": "flag",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Households where at least one member is under 18."
+    },
+    {
+      "key": "presence_65_plus",
+      "unit": "household",
+      "stage": 2,
+      "acs_reference": "R65",
+      "demo_type": "flag",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Households with residents aged 65 or older."
+    },
+    {
+      "key": "limited_english_household",
+      "unit": "household",
+      "stage": 2,
+      "acs_reference": "LNGI",
+      "demo_type": "flag",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Use the household measure independently of individual English ability."
+    },
+    {
+      "key": "snap_receipt",
+      "unit": "household",
+      "stage": 2,
+      "acs_reference": "FS",
+      "demo_type": "flag",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Household receipt during the reference period. Never infer individual eligibility."
+    },
+    {
+      "key": "room_count",
+      "unit": "household",
+      "stage": 2,
+      "acs_reference": "RMSP",
+      "demo_type": "number",
+      "operators": [
+        "eq",
+        "between",
+        "gte",
+        "lte",
+        "gt",
+        "lt",
+        "known",
+        "missing"
+      ],
+      "guide": "Use with household size for an occupancy measure."
+    },
+    {
+      "key": "bedroom_count",
+      "unit": "household",
+      "stage": 2,
+      "acs_reference": "BDSP",
+      "demo_type": "number",
+      "operators": [
+        "eq",
+        "between",
+        "gte",
+        "lte",
+        "gt",
+        "lt",
+        "known",
+        "missing"
+      ],
+      "guide": "Describe housing configuration. Bedrooms and all rooms are distinct."
+    },
+    {
+      "key": "monthly_owner_costs",
+      "unit": "household",
+      "stage": 2,
+      "acs_reference": "SMOCP",
+      "demo_type": "usd_monthly",
+      "operators": [
+        "eq",
+        "between",
+        "gte",
+        "lte",
+        "gt",
+        "lt",
+        "known",
+        "missing"
+      ],
+      "guide": "Use for eligible owners with a consistent dollar year."
+    },
+    {
+      "key": "owner_cost_share_pct",
+      "unit": "household",
+      "stage": 2,
+      "acs_reference": "OCPIP",
+      "demo_type": "number",
+      "operators": [
+        "eq",
+        "between",
+        "gte",
+        "lte",
+        "gt",
+        "lt",
+        "known",
+        "missing"
+      ],
+      "guide": "Cost burden for eligible owner households. Keep renter and owner universes distinct."
+    },
+    {
+      "key": "home_value",
+      "unit": "household",
+      "stage": 2,
+      "acs_reference": "VALP",
+      "demo_type": "usd_value",
+      "operators": [
+        "eq",
+        "between",
+        "gte",
+        "lte",
+        "gt",
+        "lt",
+        "known",
+        "missing"
+      ],
+      "guide": "Reported value for eligible owner housing. This does not measure net wealth."
+    },
+    {
+      "key": "structure_size",
+      "unit": "household",
+      "stage": 2,
+      "acs_reference": "BLD",
+      "demo_type": "category",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Compare single-unit and multi-unit buildings."
+    },
+    {
+      "key": "mobile_data_plan",
+      "unit": "household",
+      "stage": 2,
+      "acs_reference": "BROADBND",
+      "demo_type": "flag",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "The variable refers to cellular data service. Pair with fixed broadband for comparison."
+    },
+    {
+      "key": "desktop_or_laptop",
+      "unit": "household",
+      "stage": 2,
+      "acs_reference": "LAPTOP",
+      "demo_type": "flag",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Count households with access to a computer."
+    },
+    {
+      "key": "smartphone",
+      "unit": "household",
+      "stage": 2,
+      "acs_reference": "SMARTPHONE",
+      "demo_type": "flag",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Device availability does not establish digital literacy."
+    },
+    {
+      "key": "tablet",
+      "unit": "household",
+      "stage": 2,
+      "acs_reference": "TABLET",
+      "demo_type": "flag",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Allow multiple device types per household."
+    },
+    {
+      "key": "household_language",
+      "unit": "household",
+      "stage": 2,
+      "acs_reference": "HHL",
+      "demo_type": "category",
+      "operators": [
+        "eq",
+        "in",
+        "known",
+        "missing"
+      ],
+      "guide": "Compare the source household language classification with individual home languages."
+    }
+  ]
+}

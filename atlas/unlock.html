@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Demo access | New York AAPI Atlas &amp; Archive</title>
+<style nonce="%%NONCE%%">
+:root{--red:#E71939;--ink:#000000;--rule:#D6D6D6;--focus:#E71939}
+*{box-sizing:border-box}
+body{margin:0;background:#f5f5f5;color:var(--ink);font:1rem/1.5 "Segoe UI",system-ui,-apple-system,Arial,sans-serif}
+header{border-top:7px solid var(--red);padding:1.15rem 6vw;display:flex;gap:.85rem;align-items:center;background:white;border-bottom:1px solid var(--rule);font-weight:bold}
+svg{width:36px;height:36px;flex:none}
+main{display:grid;place-items:center;min-height:calc(100svh - 8rem);padding:2rem 1.1rem}
+article{width:min(100%,30rem);background:white;border:1px solid var(--rule);padding:clamp(1.3rem,5vw,2.75rem)}
+small{color:#444;font-weight:bold;font-size:.875rem}h1{margin:1.2rem 0 .6rem;font-size:clamp(1.85rem,5vw,2.5rem);letter-spacing:-.04em;line-height:1.08}
+h1::after{content:"";display:block;width:3.7rem;height:4px;background:var(--red);margin-top:1.25rem}
+p{color:#444}label{display:block;font-weight:bold;margin:1.5rem 0 .4rem}
+input,button{width:100%;font:inherit;border-radius:3px;padding:.8rem 1rem}
+input{border:1px solid #565656}
+button{margin-top:1rem;cursor:pointer;color:white;background:#000000;border:0;font-weight:bold}
+button:hover{background:#AE122B}button:disabled{opacity:.72}
+input:focus,button:focus{box-shadow:0 0 0 2px #fff;outline:3px solid var(--focus);outline-offset:2px}
+#notice{color:#9b1024;min-height:1.5em;margin:.65rem 0 0}
+footer{text-align:center;font-size:.875rem;color:#444;padding:0 1rem 1.2rem}
+</style></head>
+<body>
+<header><svg aria-hidden="true" viewBox="0 0 36 36" fill="none" stroke="#E71939" stroke-width="2.4" stroke-linejoin="round">
+<path d="M2 6Q11 4 18 10Q25 4 34 6V29Q25 27 18 32Q11 27 2 29ZM18 10V32M6 12Q10 11 14 14M6 18Q10 17 14 20M22 14Q26 11 30 12M22 20Q26 17 30 18"/></svg>
+New York AAPI Atlas &amp; Archive</header>
+<main><article><small>Independent demo · Synthetic data</small>
+<h1>Open the research demo</h1>
+<p id="help">Enter the key once to explore the atlas and archive during this browser session.</p>
+<form method="post" autocomplete="off">
+<label for="key">Demo API key</label>
+<input type="password" id="key" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="help notice" maxlength="256" required>
+<button>Open the atlas</button><p id="notice" role="alert"></p></form>
+<noscript>Enable JavaScript to sign in.</noscript>
+</article></main><footer>Independent demo. Not an official Queens College or CUNY site.</footer>
+<script nonce="%%NONCE%%">
+const key=document.getElementById('key'),notice=document.getElementById('notice'),btn=document.querySelector('button');
+async function sessionOpen(){
+  try{return (await fetch('/api/session',{credentials:'same-origin',cache:'no-store',redirect:'error'})).ok}
+  catch{return false}
+}
+document.querySelector('form').addEventListener('submit',async e=>{
+ e.preventDefault();if(btn.disabled)return;
+ if(key.value.trim()!==key.value){key.value='';notice.textContent='Check the demo key and remove any extra spaces.';key.focus();return}
+ btn.disabled=true;notice.textContent='';
+ try{
+  const headers={'X-API-Key':key.value,'X-Demo-Request':'1'};key.value='';
+  const response=await fetch('/api/session',{method:'POST',credentials:'same-origin',redirect:'error',cache:'no-store',headers});
+  if(response.ok){
+    if(await sessionOpen()){location.reload();return}
+    notice.textContent='Session unavailable. Check that cookies are enabled.';
+  }else if(response.status===429){notice.textContent='Too many attempts. Please wait one minute.'}
+  else{notice.textContent='Access denied. Check the demo key.'}
+ }catch{notice.textContent='The demo could not be reached. Please retry.'}
+ finally{key.value='';btn.disabled=false;key.focus()}
+});
+window.addEventListener('pageshow',()=>{key.value=''});
+document.addEventListener('visibilitychange',async()=>{if(!document.hidden && !btn.disabled && await sessionOpen())location.reload()});
+</script></body></html>

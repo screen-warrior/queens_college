@@ -1,0 +1,19 @@
+# Contains the shared demo key or tender material: never commit
+docs/master.md
+aaari-brief/
+*.pdf
+*.env
+.env*
+!.env.example
+*.pem
+*.sqlite*
+# Generated
+node_modules/
+web/dist/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.venv/
+test-results/
+playwright-report/
+*.log
