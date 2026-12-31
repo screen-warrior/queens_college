@@ -7,6 +7,8 @@ import io
 import re
 import sqlite3
 from datetime import UTC, datetime
+from hashlib import sha256
+from urllib.parse import unquote
 
 from .build import digest
 from .calibrate import recalibrate
@@ -14,10 +16,28 @@ from .calibrate import recalibrate
 COLUMNS = ["county_fips", "county_name", "year", "total_residents", "aapi_residents", "synthetic"]
 SCOPE = (2020, 2022, 2024)
 NUMBER = re.compile(r"\d{1,3}(,\d{3})+|\d+")
+MAX_TOTAL = 20_000_000  # about as many people as the whole state, and far below what the weights can carry
+
+
+class Refused(ValueError):
+    """A reason written for the person who loaded the file. The text of any other error is never shown."""
 
 
 def now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def file_name(sent: str) -> str:
+    """The file's name as the browser sent it, safe to show. Only the last part of a path is kept."""
+    name = " ".join(re.split(r"[\\/]", unquote(sent))[-1].split())
+    # Hindi, Bengali and Nepali names can need the two joiners, which count as control characters.
+    name = "".join(c for c in name if c.isprintable() or c in "\u200c\u200d")
+    return name[:80].strip(" \u200c\u200d") or "Uploaded file"
+
+
+def preview_name(raw: bytes, revision: int) -> str:
+    """Names one file beside one state of the live figures, so an out-of-date window can be told apart. Not a secret."""
+    return sha256(f"{revision}:".encode() + raw).hexdigest()[:16]
 
 
 def clean(raw: bytes, counties: dict[str, str]) -> dict:
@@ -26,14 +46,16 @@ def clean(raw: bytes, counties: dict[str, str]) -> dict:
         reader = csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
         table = list(reader)
     except (UnicodeDecodeError, csv.Error) as e:
-        raise ValueError("This file isn’t a readable UTF-8 CSV.") from e
+        raise Refused("This file isn’t a readable UTF-8 CSV.") from e
     if not table or [c.strip() for c in table[0]] != COLUMNS:
-        raise ValueError("The columns must be " + ", ".join(COLUMNS) + ".")
-    if len(table) > 2001:
-        raise ValueError("This file has too many rows.")
+        raise Refused("The columns must be " + ", ".join(COLUMNS) + ".")
+    # Spreadsheets leave empty rows behind. They are skipped, but the others keep their place in the file.
+    rows = [(n, cells) for n, cells in enumerate(table[1:], 2) if any(c.strip() for c in cells)]
+    if len(rows) > 2000:
+        raise Refused("This file has too many rows.")
     repaired, duplicates, conflicts, rejected = [], [], [], []
     kept: dict[tuple[str, int], tuple[dict, int]] = {}
-    for n, cells in enumerate(table[1:], 2):
+    for n, cells in rows:
         source = dict(zip(COLUMNS, cells, strict=False))
         entry = {"row": n, "original": source}
         if len(cells) != len(COLUMNS):
@@ -49,15 +71,19 @@ def clean(raw: bytes, counties: dict[str, str]) -> dict:
             if problem:
                 break
         if problem is None:
-            nums = {k: int(v[k].replace(",", "")) for k in ("year", "total_residents", "aapi_residents")}
+            digits = {k: v[k].replace(",", "") for k in ("year", "total_residents", "aapi_residents")}
+            # A number of more than 12 digits is above every limit, and Python refuses to read thousands of them.
+            nums = {k: int(d) if len(d) <= 12 else 10**12 for k, d in digits.items()}
             if counties.get(v["county_fips"]) is None:
                 problem = f"County code {v['county_fips'] or '(blank)'} is not a New York county"
             elif counties[v["county_fips"]] != v["county_name"]:
                 problem = f"The name doesn’t match county code {v['county_fips']}"
             elif nums["year"] not in SCOPE:
                 problem = "The year is outside this update (2020, 2022, 2024)"
-            elif nums["total_residents"] <= 0 or nums["aapi_residents"] > nums["total_residents"]:
-                problem = "The counts are out of range"
+            elif not 1 <= nums["total_residents"] <= MAX_TOTAL:
+                problem = f"total_residents must be from 1 to {MAX_TOTAL:,}"
+            elif nums["aapi_residents"] > nums["total_residents"]:
+                problem = "aapi_residents is larger than total_residents"
             elif v["synthetic"].lower() != "true":
                 problem = "The synthetic flag is missing"
         if problem:
@@ -80,14 +106,14 @@ def clean(raw: bytes, counties: dict[str, str]) -> dict:
         {"county_fips": f, "county_name": counties[f], "year": y} for f in counties for y in SCOPE if (f, y) not in kept
     ]
     return {
-        "incoming": len(table) - 1,
+        "incoming": len(rows),
         "repaired": repaired,
         "duplicates": duplicates,
         "conflicts": conflicts,
         "rejected": rejected,
         "missing": missing,
         "valid": len(kept),
-        "rows": [r for r, _ in kept.values()],
+        "rows": [{**r, "row": n} for r, n in kept.values()],
         "ready": not conflicts and not missing,
     }
 
@@ -106,6 +132,7 @@ def preview(db: sqlite3.Connection, report: dict) -> dict:
             )
             changes.append(
                 {
+                    "row": r["row"],
                     "fips": r["county_fips"],
                     "county": names[r["county_fips"]],
                     "year": r["year"],
@@ -114,6 +141,7 @@ def preview(db: sqlite3.Connection, report: dict) -> dict:
                     "points": after - before,
                 }
             )
+    changes.sort(key=lambda c: (c["county"], c["year"]))
     proposed = {(r["county_fips"], r["year"]): (r["total_residents"], r["aapi_residents"]) for r in report["rows"]}
     for y in SCOPE:
         old = [(r["total_residents"], r["aapi_residents"]) for (f, yy), r in live.items() if yy == y]
@@ -132,10 +160,12 @@ def preview(db: sqlite3.Connection, report: dict) -> dict:
 def publish(db: sqlite3.Connection, report: dict, note: str) -> dict:
     """Replace the three declared years. The caller's transaction makes it all or nothing."""
     if not report["ready"] or report["valid"] != 62 * len(SCOPE):
-        raise ValueError("Resolve conflicts and missing county-years before publishing.")
-    changes = preview(db, report)["changes"]
+        raise Refused("Resolve conflicts and missing county-years before publishing.")
+    compared = preview(db, report)
+    changes = compared["changes"]
+    live = db.execute("SELECT release_no FROM release_info").fetchone()[0]
     if not changes:
-        return {"changed": 0, "release": db.execute("SELECT release_no FROM release_info").fetchone()[0]}
+        return {"changed": 0, "release": live}
     db.executemany(
         "UPDATE observation SET total_residents=?,aapi_residents=? WHERE county_fips=? AND year=?",
         [(c["after"]["total"], c["after"]["aapi"], c["fips"], c["year"]) for c in changes],
@@ -147,7 +177,7 @@ def publish(db: sqlite3.Connection, report: dict, note: str) -> dict:
     db.execute(
         "INSERT INTO release_log(release_no,at,note,changed_rows) VALUES(?,?,?,?)", (number, now(), note, len(changes))
     )
-    return {"changed": len(changes), "release": number}
+    return {"changed": len(changes), "release": number, "compared": {**compared, "from": live, "to": number}}
 
 
 def verify(db: sqlite3.Connection) -> None:
@@ -155,4 +185,4 @@ def verify(db: sqlite3.Connection) -> None:
     bad = db.execute("""SELECT 1 FROM observation o JOIN (SELECT z.county_fips,y.year,SUM(y.n_aapi) a,SUM(y.n_other) b,SUM(y.n_households) h FROM zone_year y JOIN zone z USING(zone_no) GROUP BY 1,2) s
         ON s.county_fips=o.county_fips AND s.year=o.year WHERE s.a<>o.aapi_residents OR s.a+s.b<>o.total_residents OR s.h<>o.total_households LIMIT 1""").fetchone()
     if bad or db.execute("SELECT COUNT(*) FROM observation").fetchone()[0] != 372:
-        raise ValueError("The totals no longer agree, so nothing was published.")
+        raise Refused("The totals no longer agree, so nothing was published.")
