@@ -13,7 +13,7 @@ from pathlib import Path
 from time import monotonic
 from urllib.parse import urlsplit
 
-from starlette.datastructures import MutableHeaders
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -22,6 +22,7 @@ COOKIE = "__Host-aaari_demo"
 UNLOCK = Path(__file__).with_name("unlock.html").read_text(encoding="utf-8")
 SECRET_PARAMS = {"api_key", "apikey", "api-key", "key", "session", "session_id", "token", "access_token"}
 FAILURES, WINDOW, MAX_SESSIONS = 5, 60.0, 1000
+FILE_PATH, MAX_FILE, MAX_BODY = "/api/staff/import/upload", 1_048_576, 65_536  # bytes in one request
 APP_CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; "
     "worker-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -197,6 +198,27 @@ class Gate:
         csp = f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         return HTMLResponse(UNLOCK.replace("%%NONCE%%", nonce), 401, headers={"Content-Security-Policy": csp})
 
+    @staticmethod
+    async def _take_body(scope: Scope, receive: Receive) -> tuple[Response | None, Receive]:
+        """Read the body for the app, and stop as soon as it is known to be too large."""
+        most = MAX_FILE if scope["path"] == FILE_PATH else MAX_BODY
+        said = Headers(scope=scope).get("content-length", "")[:12]
+        size, body, part = int(said) if said.isdecimal() else 0, bytearray(), {"more_body": True}
+        # The length header can be missing or wrong, so what arrives is counted too.
+        while size <= most and part.get("more_body"):
+            part = await receive()
+            body += part.get("body", b"")
+            size = max(size, len(body))
+        if size > most:
+            what = "The file is larger than 1 MB." if most == MAX_FILE else "This request is too large."
+            return JSONResponse({"error": what}, 413), receive
+        ready = [part if part["type"] == "http.disconnect" else {**part, "body": bytes(body)}]
+
+        async def again() -> Message:
+            return ready.pop() if ready else await receive()
+
+        return None, again
+
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "websocket":
             await send({"type": "websocket.close", "code": 1008})
@@ -221,4 +243,6 @@ class Gate:
             await send(message)
 
         reply = self.check(Request(scope))
+        if reply is None:
+            reply, receive = await self._take_body(scope, receive)
         await (reply or self.app)(scope, receive, guarded)

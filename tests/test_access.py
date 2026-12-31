@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 
 import pytest
@@ -165,6 +166,53 @@ def test_writes_need_the_exact_origin_and_header(app):
     assert (
         c.get("/api/health", headers={"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors"}).status_code == 403
     )
+
+
+def test_large_requests_are_refused_after_the_lock(app):
+    c, locked = sign_in(client(app)), client(app)
+    room, file = 65_536, "/api/staff/import/upload"
+    ask = {**WRITE, "Content-Type": "application/json"}
+    fits = b"{}" + b" " * (room - 2)  # a question of exactly the allowed size
+    assert c.post("/api/analyze", content=fits, headers=ask).status_code == 200
+    for body, said in (
+        (fits + b" ", {}),
+        (iter([fits, b" "]), {}),  # sent in parts, without a length
+        (fits + b" ", {"Content-Length": "10"}),
+        (b"{}", {"Content-Length": str(room + 1)}),
+        (b"{}", {"Content-Length": "9" * 5000}),
+    ):
+        r = c.post("/api/analyze", content=body, headers={**ask, **said})
+        assert r.status_code == 413 and r.json() == {"error": "This request is too large."}
+    # The route refuses files a little over 1 MB itself. The person reads the same words either way.
+    for size in (1_000_001, 1_048_576, 1_048_577, 3_000_000):
+        r = c.post(file, content=b"x" * size, headers={**WRITE, "Content-Type": "text/csv"})
+        assert r.status_code == 413 and r.json() == {"error": "The file is larger than 1 MB."}, size
+    # Exactly the allowed size reaches the route, which here answers about the type.
+    for size, code in ((1_048_576, 415), (1_048_577, 413)):
+        assert c.post(file, content=b"x" * size, headers={**WRITE, "Content-Type": "image/png"}).status_code == code
+    for url in ("/api/analyze", file):
+        assert locked.post(url, content=b"x" * 3_000_000, headers=WRITE).status_code == 401
+
+
+@pytest.mark.parametrize(("said", "parts"), [("", 7), ("1", 7), ("65536", 7), ("65537", 0)])
+def test_the_gate_stops_reading_a_request_that_never_ends(said, parts):
+    read, sent = [], []
+
+    async def receive():
+        read.append(1)
+        return {"type": "http.request", "body": b"x" * 10_000, "more_body": True}
+
+    async def send(message):
+        sent.append(message)
+
+    async def behind(*_):
+        raise AssertionError("A request that is too large reached the app.")
+
+    head = {"host": ORIGIN.removeprefix("https://"), "x-api-key": KEY} | ({"content-length": said} if said else {})
+    scope = {"type": "http", "method": "POST", "scheme": "https", "path": "/api/analyze", "query_string": b""}
+    scope |= {"client": ("127.0.0.1", 1), "headers": [(k.encode(), v.encode()) for k, v in head.items()]}
+    asyncio.run(Gate(behind, origin=ORIGIN, key=KEY)(scope, receive, send))
+    assert sent[0]["status"] == 413 and len(read) == parts
 
 
 def test_direct_api_clients_send_the_key_each_time(app):
