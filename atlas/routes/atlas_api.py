@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -10,6 +11,7 @@ from fastapi.responses import FileResponse
 
 from ..config import ROOT
 from ..db import reading, release
+from ..fields import YEARS
 from ..query import Spec, run
 from .common import DISCLOSURE, cfg, csv_file, missing
 
@@ -300,25 +302,42 @@ THEMES = {
 }
 
 
+POOL = ThreadPoolExecutor(max_workers=len(YEARS), thread_name_prefix="theme")
+
+
 @router.get("/api/layers/theme/{name}")
 def theme(request: Request, name: str, year: Year = "2024", threshold: Annotated[int, Query(ge=10, le=80)] = 30):
+    """One year’s figures, with the county values of all six years, so a map color means the same in each of them."""
     if name not in THEMES:
         raise missing("map layer")
     title, unit, base, match = THEMES[name]
-    spec = Spec.model_validate(
-        {
-            "year": int(year),
-            "unit": unit,
-            "base": {"all": base},
-            "match": {"all": match(threshold)},
-            "measure": "rate",
-            "row": "county",
-        }
-    )
-    with reading(cfg(request).db) as db:
-        rel = release(db)
-        result = request.app.state.cache.get((rel["revision"], "run", spec.model_dump_json()), lambda: run(db, spec))
-        return {"name": name, "title": title, "spec": spec.model_dump(), **result, "release": rel, "synthetic": True}
+
+    def one(y: int) -> dict:
+        spec = Spec.model_validate(
+            {
+                "year": y,
+                "unit": unit,
+                "base": {"all": base},
+                "match": {"all": match(threshold)},
+                "measure": "rate",
+                "row": "county",
+            }
+        )
+        with reading(cfg(request).db) as db:
+            rel = release(db)
+            key = (rel["revision"], "run", spec.model_dump_json())
+            return {
+                "spec": spec.model_dump(),
+                **request.app.state.cache.get(key, lambda: run(db, spec)),
+                "release": rel,
+            }
+
+    # The six run side by side, so the first load takes little longer than one, and each stays ready for playback.
+    years: list[dict] = []
+    while len({a["release"]["revision"] for a in years}) != 1:  # once more, if a publication came between them
+        years = list(POOL.map(one, YEARS))
+    every = [r["value"] for a in years for r in a["rows"]]
+    return {"name": name, "title": title, **years[YEARS.index(int(year))], "every": every, "synthetic": True}
 
 
 Lang = Annotated[str | None, Query(pattern=r"^[a-z]{2,5}$")]

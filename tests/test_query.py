@@ -6,6 +6,7 @@ import csv
 import io
 import itertools
 import json
+from threading import Lock
 
 import pytest
 from conftest import WRITE
@@ -13,6 +14,7 @@ from conftest import WRITE
 from atlas.fields import FIELDS, YEARS, can_group
 from atlas.parse import COUNTRY, PEOPLE, parse
 from atlas.presets import PRESETS
+from atlas.routes import atlas_api
 
 KR, YOUNG = {"field": "birth", "op": "eq", "value": "KR"}, {"field": "age", "op": "between", "value": [20, 25]}
 PAY = {"field": "earnings", "op": "gte", "value": 50000}
@@ -332,6 +334,43 @@ def test_saved_examples_run_everywhere(ask, web, i):
 def test_layers_never_change_a_result(ask):
     spec = PRESETS[4][1]
     assert ask(**{**spec, "layers": []})["rows"] == ask(**{**spec, "layers": ["organizations", "jobs"]})["rows"]
+
+
+@pytest.mark.parametrize("name", ["rent", "language", "cellular"])
+def test_a_theme_color_means_the_same_in_every_year(web, name):
+    years = {y: web.get(f"/api/layers/theme/{name}?year={y}").json() for y in YEARS}
+    every = years[2014]["every"]
+    assert len(every) == 372 and all(t["every"] == every for t in years.values())
+    assert every == [r["value"] for t in years.values() for r in t["rows"]]  # the values that are drawn, no others
+
+
+def publish(web):
+    for step in ("sample", "reviewed", "publish"):
+        assert web.post(f"/api/staff/import/{step}", json={"confirm": True}, headers=WRITE).status_code == 200
+
+
+def test_a_publication_renews_theme_colors(web):
+    theme = lambda y=2024: web.get(f"/api/layers/theme/language?year={y}").json()  # noqa: E731
+    old = theme()
+    publish(web)
+    new = theme(2014)
+    assert new["release"]["release_no"] == old["release"]["release_no"] + 1 and new["every"] != old["every"]
+    assert new["every"][:310] == old["every"][:310]  # only the 2024 snapshot was corrected
+
+
+def test_a_theme_never_mixes_two_releases(web, monkeypatch):
+    real, turn, count = atlas_api.release, Lock(), itertools.count()
+
+    def release(db):
+        with turn:
+            if next(count) == 3:  # three years are read before the publication, three after it
+                publish(web)
+            return real(db)
+
+    monkeypatch.setattr(atlas_api, "release", release)
+    theme = web.get("/api/layers/theme/language?year=2014").json()
+    monkeypatch.undo()
+    assert theme == web.get("/api/layers/theme/language?year=2014").json()
 
 
 @pytest.mark.parametrize("f", FIELDS, ids=lambda f: f.key)
