@@ -18,8 +18,13 @@ ${head.map((l, i) => text(30, 44 + i * 28, l, 'font-size="22" font-weight="700"'
 ${f.rows.map((r, i) => { const y = top + 26 + i * 26, w = r.value == null ? 0 : (500 * r.value) / max; return `${text(210, y + 5, r.label.length > 26 ? `${r.label.slice(0, 25)}…` : r.label, 'text-anchor="end"')}<rect x="222" y="${y - 8}" width="${w.toFixed(1)}" height="16" fill="#E71939" stroke="#860D22" stroke-width=".6"/>${text(230 + w, y + 5, r.text, 'font-weight="600"')}`; }).join("")}
 <path d="M222 ${top + 10}V${h}" stroke="#000"/>${text(30, h + 32, f.source, 'font-size="12" fill="#444"')}${text(30, h + 52, `${DISCLOSURE} Independent demo.`, 'font-size="12" font-weight="700"')}</svg>`;
 }
+/** The title as a file name. A long one ends after a whole word. */
+export function fileName(title: string): string {
+  const words = title.toLowerCase().replace(/,/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return `synthetic-${words.length > 80 ? words.slice(0, 81).replace(/-[^-]*$/, "") : words}`;
+}
 export async function saveFigure(f: Figure, type: "svg" | "png") {
-  const svg = new Blob([figureSvg(f)], { type: "image/svg+xml" }), name = `synthetic-${f.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 50).replace(/^-|-$/g, "")}`;
+  const svg = new Blob([figureSvg(f)], { type: "image/svg+xml" }), name = fileName(f.title);
   if (type === "svg") return saveBlob(svg, `${name}.svg`);
   const url = URL.createObjectURL(svg), img = new Image();
   try {

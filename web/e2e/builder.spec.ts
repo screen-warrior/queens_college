@@ -1,6 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect, question, settled, tabTo, test } from "./base";
+import { readFileSync } from "node:fs";
+import { expect, question, settled, tabTo, test, write } from "./base";
 
+const KR = { field: "birth", op: "eq", value: "KR" }, YOUNG = { field: "age", op: "between", value: [20, 25] }, PAY = { field: "earnings", op: "gte", value: 50000 };
+const link = (spec: object) => `/analyze?q=${encodeURIComponent(JSON.stringify({ v: 1, ...spec }))}`;
 const shelf = (p: Page, zone: string) => p.locator(`[data-zone="${zone}"]`);
 const grab = (p: Page, key: string) => p.locator(`.side-list [data-field="${key}"] .grab`).last();
 async function drag(p: Page, from: Locator, to: Locator) {
@@ -9,6 +12,7 @@ async function drag(p: Page, from: Locator, to: Locator) {
   await p.mouse.move(a.x + 20, a.y + a.height / 2);
   await p.mouse.down();
   await p.mouse.move(a.x + 40, a.y + a.height / 2 + 12, { steps: 4 });
+  await to.waitFor(); // a folded builder opens as the drag starts
   const b = (await to.boundingBox())!;
   await p.mouse.move(b.x + Math.min(60, b.width / 2), b.y + b.height / 2, { steps: 12 });
   await p.mouse.move(b.x + Math.min(64, b.width / 2 + 4), b.y + b.height / 2, { steps: 2 });
@@ -112,6 +116,50 @@ test("undo, redo, swap, moving a rule and a refused drop", async ({ page: p }) =
   expect(question(p)).toBe(before);
 });
 
+test.describe("short windows", () => {
+  test.use({ viewport: { width: 1280, height: 720 } });
+  test("the answer is in view, and the folded builder opens when it is needed", async ({ page: p }) => {
+    const big = p.locator(".headline .big"), builder = p.locator(".builder"), first = p.getByText("Where do people");
+    for (const [width, height] of [[1366, 768], [1536, 730], [1280, 720]] as const) {
+      await p.setViewportSize({ width, height });
+      await p.goto("/analyze");
+      await settled(p);
+      await expect(builder).not.toHaveAttribute("open");
+      await expect(big).toBeInViewport({ ratio: 1 });
+      await p.getByRole("button", { name: "Earnings within this group" }).click();
+      await expect(p.locator(".result-title")).toContainText("earning at least $50,000");
+      await settled(p);
+      await expect(big).toBeInViewport({ ratio: 1 });
+    }
+    // Folded, the question stays in words and can still be undone.
+    await expect(first).toBeHidden();
+    await p.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(first).toBeVisible();
+    await p.getByRole("button", { name: "Redo", exact: true }).click();
+    await expect(first).toBeHidden();
+    await p.keyboard.press("Control+z");
+    await expect(first).toBeVisible();
+    await expect(builder).not.toHaveAttribute("open");
+    // A dragged field opens the shelves and lands on one.
+    await drag(p, grab(p, "age"), shelf(p, "col"));
+    await expect(shelf(p, "col")).toContainText("Single year of age");
+    // The choice holds from page to page and ends with a reload.
+    const away = async () => { await p.getByRole("link", { name: "Saved analyses" }).first().click(); await expect(p.getByRole("heading", { name: "Saved analyses" })).toBeVisible(); await p.goBack(); await settled(p); };
+    await away();
+    await expect(builder).toHaveAttribute("open");
+    await tabTo(p, builder.locator("> summary"));
+    await p.keyboard.press("Enter");
+    await expect(shelf(p, "col")).toBeHidden();
+    await away();
+    await expect(builder).not.toHaveAttribute("open");
+    await builder.locator("> summary").click();
+    await expect(shelf(p, "col")).toBeVisible();
+    await p.reload();
+    await settled(p);
+    await expect(builder).not.toHaveAttribute("open");
+  });
+});
+
 test("a chart mark highlights first and filters only when asked", async ({ page: p }) => {
   await p.goto("/analyze");
   await settled(p);
@@ -160,6 +208,78 @@ test.describe("touch", () => {
     await p.getByRole("menuitem", { name: "Start with", exact: true }).tap();
     await expect(shelf(p, "base:all")).toContainText("South Korea");
   });
+});
+
+test("leaving out high earners among children gives no percentage and says why", async ({ page: p }) => {
+  await p.goto(link({ base: { all: [{ field: "age", op: "lt", value: 16 }] }, match: { none: [PAY] }, measure: "rate" }));
+  await settled(p);
+  const away = await p.locator(".side-how .facts div", { hasText: "doesn’t apply" }).locator("dd").innerText();
+  expect(Number(away.replaceAll(",", ""))).toBeGreaterThan(0);
+  await expect(p.locator(".headline .big")).toHaveText("No eligible records");
+  await expect(p.locator(".headline")).toContainText(`The question doesn’t apply to ${away}.`);
+  await expect(p.locator(".question")).toContainText("under age 16 are not earning at least $50,000 a year");
+});
+
+test("asking in everyday words stops at “not” and says so when a word was left over", async ({ page: p }) => {
+  await p.goto("/analyze");
+  await settled(p);
+  const start = question(p), box = p.getByRole("dialog", { name: "Ask in your own words" }), build = box.getByRole("button", { name: "Build this question" });
+  await p.getByRole("button", { name: "Ask in your own words" }).click();
+  const read = async (text: string) => { await box.getByLabel("Your question").fill(text); await box.getByRole("button", { name: "Read my question" }).click(); await build.waitFor(); };
+  await read("How many people not born in South Korea live in Queens?");
+  await expect(box).toContainText("This box can’t leave people out yet, so it stopped at “not”. Use Exclude under “Build the question” instead.");
+  await expect(box).not.toContainText("Everything was understood");
+  await expect(build).toBeDisabled();
+  await read("left-handed people born in Nepal");
+  await expect(box).toContainText("Not used: “left”, “handed”.");
+  await expect(box).not.toContainText("Everything was understood");
+  await expect(build).toBeEnabled();
+  await read("People born in Nepal in Queens");
+  await expect(box).toContainText("Everything was understood.");
+  expect(question(p)).toBe(start);
+  await build.click();
+  await expect(p.locator(".question")).toContainText("born in Nepal");
+});
+
+test("the two-way table ranks thin counties last and marks them", async ({ page: p }) => {
+  const spec = { base: { all: [KR, YOUNG] }, match: { all: [PAY] }, measure: "rate", col: "age" };
+  await p.goto(link(spec));
+  await settled(p);
+  const answer = await p.request.post("/api/analyze", { data: { v: 1, ...spec }, headers: write(new URL(p.url()).origin) });
+  const totals = new Map(((await answer.json()) as { rowTotals: { l0: string; value: number | null; sparse: boolean }[] }).rowTotals.map((r) => [r.l0, r]));
+  await p.getByRole("button", { name: `Show all ${totals.size} rows` }).click();
+  const rows = (await p.locator(".cross tbody th").allInnerTexts()).map((n) => totals.get(n)!), size = (r: { value: number | null }) => r.value ?? -1;
+  const thin = rows.filter((r) => r.sparse), solid = rows.filter((r) => !r.sparse);
+  expect(rows).toHaveLength(totals.size);
+  expect(rows).toEqual([...solid, ...thin]);
+  for (const part of [solid, thin]) expect(part.map(size)).toEqual(part.map(size).sort((x, y) => y - x));
+  expect(size(thin[0]!)).toBeGreaterThan(size(solid.at(-1)!)); // so the order above isn’t by chance
+  expect(await p.locator(".cross tbody td:last-child b").evaluateAll((l) => l.map((x) => getComputedStyle(x).fontStyle === "italic"))).toEqual(rows.map((r) => r.sparse));
+});
+
+test("the saved picture takes the chart’s order before it is cut to 30 groups", async ({ page: p }) => {
+  const saved = async () => {
+    await p.getByRole("button", { name: "Share and print" }).click();
+    const [file] = await Promise.all([p.waitForEvent("download"), p.getByRole("menuitem", { name: "Save chart as SVG" }).click()]);
+    return [...readFileSync(await file.path(), "utf8").matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]!);
+  };
+  await p.goto(link({ base: { all: [KR, YOUNG] }, match: { all: [PAY] }, measure: "rate", col: "age" }));
+  await settled(p);
+  const chart = p.locator(".view-chart .bars").first();
+  await chart.getByText(/thin samples?, left out of the ranking/).click();
+  const solid = await chart.locator("> ul li").allInnerTexts(), thin = await chart.locator("details li").allInnerTexts(), words = (t: string) => t.replace(/\s+/g, " ").trim();
+  const bars = [...solid.map(words), ...thin.map((t) => `${words(t)}, thin sample`)];
+  expect(bars.length).toBeGreaterThan(30);
+  const texts = await saved();
+  expect(texts.join(" ")).toContain(`Top 30 of ${bars.length} groups.`);
+  const at = texts.indexOf(await chart.locator(".bar-name").first().innerText()); // the title and the scope come before it
+  expect(Array.from({ length: 30 }, (_, i) => `${texts[at + 2 * i]} ${texts[at + 2 * i + 1]}`)).toEqual(bars.slice(0, 30));
+  // Ages keep their own order, so a long list keeps its first ones and says so.
+  await p.goto(link({ row: "age", measure: "count" }));
+  await settled(p);
+  const ages = await saved();
+  expect(ages.join(" ")).toMatch(/First 30 of \d+ groups\./);
+  expect(ages.filter((t) => /^\d\d?$/.test(t))).toEqual(Array.from({ length: 30 }, (_, i) => String(i)));
 });
 
 test("a cross-tab by age shows only the ages in the question, and its total agrees with the headline", async ({ page: p }) => {

@@ -31,6 +31,11 @@ FILLER = set(
  new york state statewide during year for by each county counties across every there group within have has their at least more than over under between through aged age ages old years earn earned earning earns makes make making
  per person annually annual dollars or older younger exactly show me find compare on it they than median income wages rate number count i want see up less""".split()
 )
+# These words turn a question around. Reading past one would answer the opposite, so the reader stops there.
+LEAVES_OUT = re.compile(
+    r"\b(?:\w*n['’]t|not|cannot|no|none|nor|neither|never|without|except|exclud(?:e|es|ed|ing)|other than|non(?:[-‐‑–]\w+)?)\b",
+    re.IGNORECASE,
+)
 
 
 def number(text: str) -> int:
@@ -40,6 +45,9 @@ def number(text: str) -> int:
 
 def parse(text: str, counties: dict[str, str]) -> dict:
     """Return a question, the choices still needed, and any words that weren't understood."""
+    if m := LEAVES_OUT.search(text):
+        stop = f"This box can’t leave people out yet, so it stopped at “{m[0]}”. Use Exclude under “Build the question” instead."
+        return {"spec": spec(), "ask": [{"id": "exclude", "question": stop, "options": []}], "unused": []}
     t = " " + re.sub(r"[?!.](\s|$)", " ", text.lower().replace("–", "-").replace("—", "-")) + " "
     ask: list[dict] = []
     rules: list[dict] = []

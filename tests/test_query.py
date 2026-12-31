@@ -11,6 +11,7 @@ import pytest
 from conftest import WRITE
 
 from atlas.fields import FIELDS, YEARS, can_group
+from atlas.parse import COUNTRY, PEOPLE, parse
 from atlas.presets import PRESETS
 
 KR, YOUNG = {"field": "birth", "op": "eq", "value": "KR"}, {"field": "age", "op": "between", "value": [20, 25]}
@@ -123,6 +124,80 @@ def test_all_any_and_exclude(ask, db):
     )["total"]
     want = f"""SELECT SUM(p.weight) {BASE} AND p.age BETWEEN 20 AND 25 AND p.employment<>'employed' AND (p.birth='KR' OR p.person_id IN (SELECT person_id FROM person_ancestry WHERE ancestry_code='KOR'))"""
     assert r["matched"] == one(db, want)
+
+
+# One excluded rule, written every way the engine accepts. The answer must not depend on it.
+EXCLUDE = {
+    "rule": lambda r: {"none": [r]},
+    "group": lambda r: {"none": [{"all": [r]}]},
+    "one of a group": lambda r: {"none": [{"any": [r]}]},
+}
+INNER = {"inside a group": lambda r: {"all": [{"none": [r]}]}}
+
+
+@pytest.mark.parametrize("shape", (EXCLUDE | INNER).values(), ids=EXCLUDE | INNER)
+def test_excluding_a_rule_never_counts_people_who_were_not_asked(ask, db, shape):
+    """Children have no earnings question, so leaving out high earners doesn't make them low earners."""
+    want = lambda where: one(db, f"SELECT SUM(p.weight) {BASE} AND {where}")  # noqa: E731
+    r = ask(match=shape(PAY), measure="rate", row=None)["total"]
+    assert r["matched"] == want("p.age>=16 AND f.earnings<50000")
+    assert r["denominator"] == want("p.age>=16 AND f.earnings IS NOT NULL")
+    assert r["missing"] == want("p.age>=16 AND f.earnings IS NULL") and r["inapplicable"] == want("p.age<16")
+    r = ask(match=shape({"field": "earnings", "op": "missing"}), measure="count", row=None)["total"]
+    assert r["matched"] == want("p.age>=16 AND f.earnings IS NOT NULL") and r["inapplicable"] == want("p.age<16")
+    only = {"all": [{"field": "age", "op": "lt", "value": 16}]}
+    r = ask(base=only, match=shape(PAY), measure="rate", row=None)["total"]
+    assert r["value"] is None and r["matched"] == r["denominator"] == 0 and r["inapplicable"] == r["base"] > 0
+
+
+@pytest.mark.parametrize("shape", EXCLUDE.values(), ids=EXCLUDE)
+def test_excluding_a_rule_never_counts_households_where_nobody_was_asked(ask, db, shape):
+    """Only members born abroad have a year of arrival, and only renters have a rent share."""
+    some = lambda what: (  # noqa: E731
+        f"EXISTS(SELECT 1 FROM person p JOIN person_detail d USING(person_id) WHERE p.household_id=h.household_id AND p.birth<>'US' AND {what})"
+    )
+    want = lambda where: one(  # noqa: E731
+        db,
+        f"SELECT SUM(weight) FROM household h JOIN household_detail USING(household_id) WHERE year=2024 AND weight>0 AND {where}",
+    )
+    late, unknown = {"field": "arrival_year", "op": "gte", "value": 2010}, some("d.arrival_year IS NULL")
+    recent, asked = some("d.arrival_year>=2010"), some("1")
+    r = ask(unit="households", match=shape(late), measure="rate", row=None)["total"]
+    assert r["inapplicable"] == want(f"NOT {asked}") and r["missing"] == want(f"NOT {recent} AND {unknown}")
+    assert r["matched"] == want(f"{asked} AND NOT {recent} AND NOT {unknown}")
+    r = ask(unit="households", match=INNER["inside a group"](late), measure="rate", row=None)["total"]
+    earlier = some("d.arrival_year<2010")
+    assert r["matched"] == want(earlier) and r["inapplicable"] == want(f"NOT {asked}")
+    assert r["missing"] == want(f"NOT {earlier} AND {unknown}")
+    r = ask(
+        unit="households",
+        match=shape({"field": "rent_share_pct", "op": "gte", "value": 30}),
+        measure="rate",
+        row=None,
+    )["total"]
+    assert r["matched"] == want("tenure='rent' AND rent_share_pct<30") and r["inapplicable"] == want("tenure='own'")
+
+
+@pytest.mark.parametrize("shape", (EXCLUDE | INNER).values(), ids=EXCLUDE | INNER)
+def test_start_with_keeps_people_an_excluded_question_does_not_apply_to(ask, db, shape):
+    """A child is not an employed person. An unknown answer stays unknown."""
+    r = ask(base=shape({"field": "employment", "op": "eq", "value": "employed"}), measure="count", row=None)["total"]
+    assert r["matched"] == one(db, f"SELECT SUM(p.weight) {BASE} AND (p.age<16 OR p.employment<>'employed')")
+    assert r["base_unknown"] == one(db, f"SELECT SUM(p.weight) {BASE} AND p.age>=16 AND p.employment IS NULL")
+
+
+@pytest.mark.parametrize("unit", ["people", "households"])
+def test_a_rule_and_its_exclusion_share_one_denominator(ask, unit):
+    for key in ("education", "commute_minutes", "degree_field_1", "rent_share_pct", "prior_state_or_country"):
+        f = next(f for f in FIELDS if f.key == key)
+        rule = (
+            {"field": key, "op": "eq", "value": f.codes[0][0]} if f.codes else {"field": key, "op": "gte", "value": 30}
+        )
+        a, b = (ask(unit=unit, match={k: [rule]}, measure="rate", row=None)["total"] for k in ("all", "none"))
+        assert a["matched"] > 0 and b["matched"] > 0 and a["matched"] + b["matched"] == a["denominator"]
+        assert [a[k] for k in ("denominator", "missing", "inapplicable")] == [
+            b[k] for k in ("denominator", "missing", "inapplicable")
+        ]
 
 
 def test_household_counts_once(ask, db):
@@ -278,6 +353,38 @@ def test_every_field_can_be_used(ask, f):
 
 
 @pytest.mark.parametrize(
+    "words,rules",
+    {
+        "people born in South Korea or China": {"all": [{"field": "birth", "op": "in", "value": ["KR", "CN"]}]},
+        "people speaking English: well, not well or not at all": {
+            "all": [{"field": "english_proficiency", "op": "in", "value": ["well", "not_well", "not_at_all"]}]
+        },
+        # Two of these values hold an "or" of their own.
+        "people with education of secondary or less, some college or associate, or bachelor’s degree": {
+            "all": [{"field": "education", "op": "in", "value": ["secondary", "some_college", "bachelor"]}]
+        },
+        "people who arrived in 2010 or later": {"all": [{"field": "arrival_year", "op": "gte", "value": 2010}]},
+        "people not earning at least $50,000 a year": {"none": [PAY]},
+        "people born in South Korea, but not employed or those who arrived before 2010": {
+            "all": [KR],
+            "none": [
+                {"field": "employment", "op": "eq", "value": "employed"},
+                {"field": "arrival_year", "op": "lt", "value": 2010},
+            ],
+        },
+        "households with no member earning at least $50,000 a year": {"none": [PAY]},
+        "households with any member born in South Korea, but with no member earning at least $50,000 a year": {
+            "all": [KR],
+            "none": [PAY],
+        },
+    }.items(),
+)
+def test_rules_read_as_plain_words(ask, words, rules):
+    r = ask(unit=words.split()[0], match=rules, measure="rate", row=None)
+    assert r["text"]["title"] == f"Share of {words}"
+
+
+@pytest.mark.parametrize(
     "spec,words",
     [
         ({"match": {"all": [{"field": "salary; DROP TABLE person", "op": "eq", "value": 1}]}}, "no field"),
@@ -377,6 +484,41 @@ def test_saved_analyses_round_trip(web):
 def test_plain_questions(web, text, check):
     r = web.post("/api/parse", json={"text": text}, headers=WRITE).json()
     assert check(r), r
+
+
+@pytest.mark.parametrize(
+    "text,word",
+    [
+        ("How many people not born in South Korea live in Queens?", "not"),
+        ("People born in Nepal who aren’t employed", "aren’t"),
+        ("People born in Nepal who don't live in Kings", "don't"),
+        ("Which people have no home internet?", "no"),
+        ("People born in Japan who never married", "never"),
+        ("People born in India without a degree", "without"),
+        ("Everyone except people born in India", "except"),
+        ("People born in India excluding Queens", "excluding"),
+        ("Exclude people born in India", "Exclude"),
+        ("Where do people other than Koreans live?", "other than"),
+        ("Where do non-Korean people live?", "non-Korean"),
+    ],
+)
+def test_the_reader_stops_at_words_that_leave_people_out(web, text, word):
+    """Reading past the word would build the opposite question."""
+    r = web.post("/api/parse", json={"text": text}, headers=WRITE).json()
+    assert [a["options"] for a in r["ask"]] == [[]] and f"“{word}”" in r["ask"][0]["question"]
+    assert not r["spec"]["base"] and not r["spec"]["match"] and not r["spec"]["counties"]
+
+
+def test_the_reader_still_reads_every_name_it_knows(db):
+    counties = dict(db.execute("SELECT fips,name FROM county").fetchall())
+    for name, code in COUNTRY.items():
+        assert parse(f"People born in {name}", counties)["spec"]["match"]["all"][0]["value"] == code
+    for name, code in PEOPLE.items():
+        assert parse(f"People with {name} ancestry", counties)["spec"]["match"]["all"][0]["value"] == [code]
+    # "New York" is also the state, and the reader drops the full stop in "St. Lawrence".
+    for fips, name in counties.items():
+        if name not in ("New York", "St. Lawrence"):
+            assert parse(f"People born in Japan in {name} County", counties)["spec"]["counties"] == [fips]
 
 
 def test_combinations_agree_with_each_other(ask):

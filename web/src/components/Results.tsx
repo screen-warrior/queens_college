@@ -24,12 +24,13 @@ const inPercent = (s: Spec) => s.measure === "distribution" || s.measure === "ra
 export function Headline({ a, metric }: { a: Answer; metric?: Field | null }) {
   const t = a.total, u = a.text.unit, m = a.spec.measure;
   if (t.suppressed) return <p className="headline"><span className="big">Hidden</span><span>Fewer than 5 fictional profiles match a sensitive field, so no figure is shown.</span></p>;
-  if (m === "rate" && !t.denominator) return <p className="headline"><span className="big">No eligible records</span><span>Nobody in this group has a known answer, so there is no percentage.</span></p>;
+  const left = <>{t.missing > 0 && `${num(t.missing)} unknown are left out.`} {t.inapplicable > 0 && `The question doesn’t apply to ${num(t.inapplicable)}.`}</>;
+  if (m === "rate" && !t.denominator) return <p className="headline"><span className="big">No eligible records</span><span>Nobody in this group has a known answer, so there is no percentage. {left}</span></p>;
   return (
     <p className="headline">
       <span className="big">{m === "distribution" ? num(t.matched) : reading(m, t.value, metric)}</span>
       <span>{m === "distribution" && <>{u} match. Each group’s percentage divides by these {num(t.matched)}, so the groups add to 100%.</>}
-        {m === "rate" && <><b>{num(t.matched)}</b> of <b>{num(t.denominator)}</b> {u} with a known answer. {t.missing > 0 && `${num(t.missing)} unknown are left out.`} {t.inapplicable > 0 && `The question doesn’t apply to ${num(t.inapplicable)}.`}</>}
+        {m === "rate" && <><b>{num(t.matched)}</b> of <b>{num(t.denominator)}</b> {u} with a known answer. {left}</>}
         {m === "count" && <>{u} match, by weight.</>}{m === "median" && <>is the middle weighted value among {num(t.known)} {u} with a known answer. {t.missing > 0 && `${num(t.missing)} unknown are left out.`}</>}
         {" "}Based on {plural(t.profiles ?? 0, "fictional profile")}.{t.sparse && " That is a thin sample, so read it as illustrative."}</span>
     </p>
@@ -43,11 +44,18 @@ function trim(list: Cell[], g: "g0" | "g1", f: Field): Cell[] {
   const first = numbers.findIndex(some), last = numbers.findLastIndex(some);
   return first < 0 ? list : [...numbers.slice(first, last + 1), ...list.filter((r) => typeof r[g] !== "number")];
 }
-const ranked = (a: Answer, list: Cell[], f: Field) => (f.kind === "number" || a.spec.order !== "value" ? list : [...list].sort((x, y) => Number(isSpecial(x.g0)) - Number(isSpecial(y.g0)) || (y.value ?? -1) - (x.value ?? -1)));
+/** Highest first, then thin samples, then Unknown and Doesn’t apply. Numbers, such as ages, keep their order. */
+const ranked = (a: Answer, list: Cell[], f: Field) => (f.kind === "number" || a.spec.order !== "value" ? list : [...list].sort((x, y) => Number(isSpecial(x.g0)) - Number(isSpecial(y.g0)) || Number(x.sparse) - Number(y.sparse) || (y.value ?? -1) - (x.value ?? -1)));
+/** The chart’s groups in the order it shows them, with thin samples last. The saved picture takes the same list. */
+export function charted(a: Answer, row: Field): Cell[] {
+  const rows = a.spec.col ? ranked(a, a.rowTotals, row) : a.rows, special = (r: Cell) => isSpecial(r.g0);
+  if (row.kind === "number") return trim(rows, "g0", row).filter((r) => !special(r));
+  return [...rows.filter((r) => !special(r) && !r.sparse), ...rows.filter(special), ...rows.filter((r) => !special(r) && r.sparse)];
+}
 export function ResultChart({ a, dict, mark, pick }: { a: Answer; dict: Dict; mark: Mark | null; pick?: Pick }) {
   const row = dict.get(a.spec.row ?? ""), metric = dict.get(a.spec.metric ?? "");
   if (!row) return <p className="hint">Add a field to Rows to split this figure into groups.</p>;
-  const rows = a.spec.col ? ranked(a, a.rowTotals, row) : a.rows, on = mark?.field === row.key ? String(mark.code) : null;
+  const rows = charted(a, row), on = mark?.field === row.key ? String(mark.code) : null;
   const choose = pick && ((id: string) => { const r = rows.find((x) => String(x.g0) === id); if (r) pick(on === id ? null : { field: row.key, code: r.g0!, label: r.l0! }); });
   if (row.kind === "number") return <NumberColumns a={a} rows={rows} axis="0" field={row} mark={mark} pick={pick} />;
   return <Bars percent={inPercent(a.spec)} caption={a.text.title} selected={on} onPick={choose} bars={rows.map((r) => ({ id: String(r.g0), label: r.l0!, value: r.value, text: said(r, { spec: a.spec, metric }), sparse: r.sparse, special: isSpecial(r.g0), note: r.denominator ? `${num(r.matched)} of ${num(r.denominator)}` : undefined }))} />;
@@ -84,8 +92,8 @@ export function CrossTab({ a, dict, mark, pick }: { a: Answer; dict: Dict; mark:
       <div className="row between"><p className="hint">{a.spec.measure === "distribution" ? "All cells together add to 100%." : a.spec.measure === "rate" ? "Each cell divides by the known answers inside that cell." : ""}</p><Check label="Shade cells" on={shade} set={setShade} /></div>
       <div className="scroll" tabIndex={0} role="region" aria-label="Cross-tab"><table className="cross"><caption>{a.text.sentence}</caption>
         <thead><tr><th scope="col">{row.label}</th>{cols.map((c) => <th key={String(c.g1)} scope="col" className={mark?.field === col.key && mark.code === c.g1 ? "on" : ""}>{head(col, c.g1!, c.l1!)}</th>)}<th scope="col">All</th></tr></thead>
-        <tbody>{shown.map((r) => <tr key={String(r.g0)} className={mark?.field === row.key && mark.code === r.g0 ? "on" : ""}><th scope="row">{head(row, r.g0!, r.l0!)}</th>{cols.map((c) => { const x = cells.get(`${r.g0}|${c.g1}`), k = shade && x ? colorOf(x.value, breaks) : null; return <td key={String(c.g1)} style={k ? { background: k, color: k === "#860D22" || k === "#E71939" ? "#fff" : "#000" } : undefined} className={x?.sparse ? "thin" : ""}>{x ? tell(x) : "–"}</td>; })}<td><b>{tell(r)}</b></td></tr>)}</tbody>
-        <tfoot><tr><th scope="row">All</th>{cols.map((c) => <td key={String(c.g1)}><b>{tell(c)}</b></td>)}<td><b>{tell(a.total)}</b></td></tr></tfoot></table></div>
+        <tbody>{shown.map((r) => <tr key={String(r.g0)} className={mark?.field === row.key && mark.code === r.g0 ? "on" : ""}><th scope="row">{head(row, r.g0!, r.l0!)}</th>{cols.map((c) => { const x = cells.get(`${r.g0}|${c.g1}`), k = shade && x ? colorOf(x.value, breaks) : null; return <td key={String(c.g1)} style={k ? { background: k, color: k === "#860D22" || k === "#E71939" ? "#fff" : "#000" } : undefined} className={x?.sparse ? "thin" : ""}>{x ? tell(x) : "–"}</td>; })}<td className={r.sparse ? "thin" : ""}><b>{tell(r)}</b></td></tr>)}</tbody>
+        <tfoot><tr><th scope="row">All</th>{cols.map((c) => <td key={String(c.g1)} className={c.sparse ? "thin" : ""}><b>{tell(c)}</b></td>)}<td className={a.total.sparse ? "thin" : ""}><b>{tell(a.total)}</b></td></tr></tfoot></table></div>
       {rows.length > 20 && <Btn onClick={() => setAll(!all)}>{all ? "Show fewer rows" : `Show all ${rows.length} rows`}</Btn>}
       <p className="hint">Italic cells rest on fewer than 5 fictional profiles.</p>
     </div>

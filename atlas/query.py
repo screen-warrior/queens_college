@@ -168,6 +168,15 @@ class Spec(BaseModel):
         return any(f.sensitive for f in self.fields)
 
 
+def _apart(rules: list[Leaf | Group]) -> list[Group]:
+    """What is excluded, one part at a time. Excluding "a or b" is excluding a and excluding b."""
+    parts = []
+    for n in rules:
+        g = n if isinstance(n, Group) else Group(all=[n])
+        parts += [Group.model_construct(all=[*g.all, x], any=[], none=g.none) for x in g.any] or [g]
+    return parts
+
+
 class Compiler:
     """Builds SQL for one Spec. The baseline check overrides the source tables and reuses the rest."""
 
@@ -176,6 +185,7 @@ class Compiler:
     def __init__(self, spec: Spec, db: sqlite3.Connection):
         self.s, self.db = spec, db
         self.args: list[int | str] = []
+        self.gap = "0"  # how an excluded question that doesn't apply reads, see marked()
 
     # ----- conditions -----
 
@@ -207,19 +217,21 @@ class Compiler:
         self.args += values
         return ",".join("?" * len(values))
 
-    def _node(self, node: Leaf | Group, fence: bool = False) -> str:
+    def _node(self, node: Leaf | Group, gap: str = "") -> str:
+        """`gap` is how a question that doesn't apply reads: "0" is no, "NULL" is no answer, and "" keeps the column's own."""
         if isinstance(node, Group):
-            return self._group(node)
-        test = self._leaf(node)
-        uni = self._universe(BY_KEY[node.field])
-        # Inside an "at least one of" list, a question that doesn't apply is simply not a match.
-        return f"(COALESCE(({uni}),0) AND {test})" if fence and uni else test
+            return self._group(node, gap)
+        test, uni = self._leaf(node), self._universe(BY_KEY[node.field])
+        return f"(CASE WHEN {uni} THEN {test} ELSE {gap} END)" if gap and uni else test
 
-    def _group(self, g: Group) -> str:
-        parts = [self._node(n) for n in g.all]
+    def _group(self, g: Group, gap: str = "") -> str:
+        parts = [self._node(n, gap) for n in g.all]
         if g.any:
-            parts.append("(" + " OR ".join(self._node(n, True) for n in g.any) + ")")
-        parts += [f"(NOT {self._node(n, True)})" for n in g.none]
+            # Inside an "at least one of" list, a question that doesn't apply is simply not a match.
+            parts.append(
+                "(" + " OR ".join(self._node(n, gap or ("0" if isinstance(n, Leaf) else "")) for n in g.any) + ")"
+            )
+        parts += [f"(NOT {self._node(n, self.gap)})" for n in g.none]
         return "(" + " AND ".join(parts) + ")" if parts else "1"
 
     def _shelf(self, g: Group) -> str:
@@ -236,20 +248,21 @@ class Compiler:
         if not same.empty:
             parts.append(self._member(same))
         if g.any and not same.any:
-            parts.append("(" + " OR ".join(self._node(n, True) for n in g.any) + ")")
+            parts.append(self._group(Group(any=g.any)))
         parts += [self._member(n) for n in g.all if isinstance(n, Group) and person(n)]
-        for n in g.none:  # "none" removes a household when any member matches
-            parts.append(
-                f"(NOT {self._member(Group(any=[n]), 'any')})" if person(n) else f"(NOT {self._node(n, True)})"
-            )
+        for n in _apart(g.none):  # "none" removes a household when any member matches
+            parts.append(f"(NOT {self._member(n, 'any', self.gap) if person(n) else self._group(n, self.gap)})")
         return "(" + " AND ".join(parts) + ")"
 
-    def _member(self, g: Group, rule: str | None = None) -> str:
+    def _member(self, g: Group, rule: str | None = None, gap: str = "") -> str:
         rule = rule or self.s.member
         used = {t for x in g.leaves() for t in BY_KEY[x.field].tables} & {"f", "d"}
         joins = "".join(f" JOIN {JOINS[t]}" for t in sorted(used))
-        needs = [u for x in g.all if isinstance(x, Leaf) and (u := self._universe(BY_KEY[x.field]))]
-        test = self._group(g)
+        # Members a question doesn't apply to are left out, and when nobody can be asked there is no answer.
+        # What "Start with" excludes is the exception: they stay, as members who don't match.
+        asked = [] if gap == "0" else g.all if self.gap == "0" else [*g.all, *g.none]
+        needs = [u for x in asked if isinstance(x, Leaf) and (u := self._universe(BY_KEY[x.field]))]
+        test = self._group(g, gap)
         where = "p.household_id=h.household_id" + "".join(f" AND COALESCE(({u}),0)" for u in dict.fromkeys(needs))
         if rule == "reference":
             return f"(SELECT {test} FROM person p{joins} WHERE {where} AND p.member_no=1)"
@@ -259,10 +272,10 @@ class Compiler:
             pick = "CASE WHEN COUNT(*)=0 THEN NULL WHEN MAX(t)=1 THEN 1 WHEN COUNT(t)<COUNT(*) THEN NULL ELSE 0 END"
         return f"(SELECT {pick} FROM (SELECT {test} AS t FROM person p{joins} WHERE {where}))"
 
-    def _outside(self, g: Group) -> str:
-        """True when the counted condition doesn't apply to this record at all."""
+    def _outside(self, g: Group, inner: bool = False) -> str:
+        """True when a rule that must hold, or must not, asks this record a question that doesn't apply to it."""
         tests, people = [], []
-        for x in g.all:
+        for x in (*g.all, *g.none) if inner else g.all:  # an inner group asks one member all its questions
             if isinstance(x, Leaf) and (u := self._universe(BY_KEY[x.field])):
                 own = self.s.unit == "people" or BY_KEY[x.field].unit != "person"
                 (tests if own else people).append(u)
@@ -271,6 +284,7 @@ class Compiler:
             text = " AND ".join(f"COALESCE(({u}),0)" for u in dict.fromkeys(people))
             joins = "".join(f" JOIN {JOINS[t]}" for t in ("f", "d") if f"{t}." in text)
             parts.append(f"NOT EXISTS(SELECT 1 FROM person p{joins} WHERE p.household_id=h.household_id AND {text})")
+        parts += [self._outside(n, True) for n in (*g.all, *_apart(g.none)) if isinstance(n, Group)]
         return "(" + " OR ".join(parts) + ")" if parts else "0"
 
     # ----- source -----
@@ -305,7 +319,12 @@ class Compiler:
         self.args = []
         weight = self.weights[self.s.unit]
         cols = "".join(f"{self._dim(d) if d in BY_KEY else d} AS g{i}," for i, d in enumerate(dims))
-        base, match = self._shelf(self.s.base), self._shelf(self.s.match)
+        # "Start with" keeps people an excluded question doesn't apply to: a child is not an employed person.
+        # "Count those who" can't count them, because nobody asked them. A missing answer is never a match.
+        self.gap = "0"
+        base = self._shelf(self.s.base)
+        self.gap = "NULL"
+        match = self._shelf(self.s.match)
         metric = BY_KEY[self.s.metric] if self.s.metric else None
         value = self._col(metric) if metric else "NULL"
         away = self._outside(self.s.match)
@@ -438,6 +457,12 @@ def amount(f: F.Field, n: int) -> str:
     return {"usd": money(n), "pct": f"{n}%", "year": str(n)}.get(f.fmt, f"{n:,}")
 
 
+def either(said: list[str]) -> str:
+    """Reads "a, b or c". When a value holds an "or" itself, a comma keeps the values apart."""
+    *rest, last = said
+    return f"{', '.join(rest)}{',' if any(' or ' in s for s in said) else ''} or {last}" if rest else last
+
+
 def say_leaf(leaf: Leaf, names: dict[str, str]) -> str:
     f = BY_KEY[leaf.field]
     if leaf.op in ("known", "missing"):
@@ -453,31 +478,37 @@ def say_leaf(leaf: Leaf, names: dict[str, str]) -> str:
                 "lte": lambda: f"ages {v} and under",
                 "lt": lambda: f"under age {v}",
             }[leaf.op]()
+        year = f.fmt == "year"
         say = {
-            "between": lambda: f"{amount(f, v[0])} to {amount(f, v[1])}",
-            "eq": lambda: f"exactly {amount(f, v)}",
-            "gte": lambda: f"at least {amount(f, v)}",  # type: ignore[index,arg-type]
-            "gt": lambda: f"more than {amount(f, v)}",
-            "lte": lambda: f"{amount(f, v)} or less",
-            "lt": lambda: f"less than {amount(f, v)}",
+            "between": lambda: f"{'from ' if year else ''}{amount(f, v[0])} to {amount(f, v[1])}",
+            "eq": lambda: f"in {v}" if year else f"exactly {amount(f, v)}",
+            "gte": lambda: f"in {v} or later" if year else f"at least {amount(f, v)}",  # type: ignore[index,arg-type]
+            "gt": lambda: f"after {v}" if year else f"more than {amount(f, v)}",
+            "lte": lambda: f"in {v} or earlier" if year else f"{amount(f, v)} or less",
+            "lt": lambda: f"before {v}" if year else f"less than {amount(f, v)}",
         }[leaf.op]()  # type: ignore[arg-type]
         return f.phrase.replace("{v}", say) if f.phrase else f"with {f.label.lower()} {say}"
     codes = leaf.value if isinstance(leaf.value, list) else [leaf.value]
     said = [label(f, c, names) for c in codes]
     if f.kind == "flag" and not f.phrase:
-        return f"with “{f.label}” marked {' or '.join(said).lower()}"
+        return f"with “{f.label}” marked {either(said).lower()}"
     lower = f.key in F.SPOKEN_LOWER
-    text = " or ".join(s[0].lower() + s[1:] if lower else s for s in said)
+    text = either([s[0].lower() + s[1:] if lower else s for s in said])
     return f.phrase.replace("{v}", text) if f.phrase else f"with {f.label.lower()}: {text}"
 
 
-def say_group(g: Group, names: dict[str, str]) -> str:
+def say_group(g: Group, names: dict[str, str], nobody: bool = False) -> str:
+    """`nobody`: a household is counted and the excluded rules are about its members, so it leaves when any one fits."""
     say = lambda n: say_leaf(n, names) if isinstance(n, Leaf) else f"({say_group(n, names)})"  # noqa: E731
     parts = [", ".join(say(n) for n in g.all)] if g.all else []
     if g.any:
         parts.append("either " + " or ".join(say(n) for n in g.any) if len(g.any) > 1 else say(g.any[0]))
     if g.none:
-        parts.append("but not " + " or ".join(say(n) for n in g.none))
+        said = [say(n).removeprefix("who are ") for n in g.none]  # after "not", "who are employed" is just "employed"
+        if not nobody:
+            said = [f"those {s}" if s.startswith("who ") else s for s in said]
+        but = "but " if parts or said[0].startswith("those ") else ""
+        parts.append(f"{but}{'with no member' if nobody else 'not'} {' or '.join(said)}")
     return ", ".join(parts)
 
 
@@ -489,10 +520,9 @@ def describe(spec: Spec, names: dict[str, str]) -> dict:
         "all": "where every applicable member is",
         "reference": "whose reference person is",
     }[spec.member]
-    personal = lambda g: unit == "households" and any(BY_KEY[x.field].unit == "person" for x in g.leaves())  # noqa: E731
-    base, match = say_group(spec.base, names), say_group(spec.match, names)
-    base = f"{who} {base}" if base and personal(spec.base) else base
-    match = f"{who} {match}" if match and personal(spec.match) else match
+    personal = lambda **g: unit == "households" and any(BY_KEY[x.field].unit == "person" for x in Group(**g).leaves())  # noqa: E731
+    told = lambda g: (f"{who} " if personal(all=g.all, any=g.any) else "") + say_group(g, names, personal(none=g.none))  # noqa: E731
+    base, match = told(spec.base), told(spec.match)
     group = f"{unit} {base}" if base else unit
     where = (
         "New York State"

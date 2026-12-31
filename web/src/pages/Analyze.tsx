@@ -3,19 +3,19 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { create } from "zustand";
 import { DragStage, FieldList, Shelves, useBuilder, type Actions } from "../components/Builder";
-import { Coverage, CrossTab, Headline, HowPanel, NumberColumns, ResultChart, ResultMap, ResultTable, TrendView, said, type Mark } from "../components/Results";
+import { Coverage, CrossTab, Headline, HowPanel, NumberColumns, ResultChart, ResultMap, ResultTable, TrendView, charted, said, type Mark } from "../components/Results";
 import { Await, Btn, Confirm, Dialog, DownloadBtn, Icon, Menu, Segmented, copyText, say } from "../components/ui";
 import { api } from "../lib/api";
 import { saveFigure } from "../lib/chartImage";
 import { ask, client, get, message, useDebounced, useDictionary, useTitle } from "../lib/data";
-import { day, DISCLOSURE, plural } from "../lib/format";
-import { add, analyzeLink, askAs, askedAs, blank, clause, complete, decode, encode, isEmpty, isLeaf, narrow, replaceAt, YEARS, type Dict, type Path } from "../lib/spec";
+import { day, DISCLOSURE, num, plural } from "../lib/format";
+import { add, analyzeLink, askAs, askedAs, blank, complete, decode, encode, isEmpty, isLeaf, narrow, replaceAt, spoken, YEARS, type Dict, type Path } from "../lib/spec";
 import type { Answer, Leaf, Release, Saved, Spec, View } from "../lib/types";
 
 const FIRST = complete({ match: { all: [{ field: "birth", op: "eq", value: "KR" }, { field: "age", op: "between", value: [20, 25] }], any: [], none: [] } });
 const VIEWS: { id: View; label: string }[] = [{ id: "split", label: "Split view" }, { id: "map", label: "Map" }, { id: "bars", label: "Chart" }, { id: "table", label: "Table" }, { id: "trend", label: "Trend" }];
-/** Undo works on whole questions, beside the browser’s own Back button. */
-const useHistory = create<{ past: string[]; future: string[]; lens: { before: string; after: string; label: string } | null }>(() => ({ past: [], future: [], lens: null }));
+/** Undo works on whole questions, beside the browser’s own Back button. `building` is a person’s own choice to open or fold the builder, kept until the page is reloaded. */
+const useHistory = create<{ past: string[]; future: string[]; lens: { before: string; after: string; label: string } | null; building: boolean | null }>(() => ({ past: [], future: [], lens: null, building: null }));
 
 export function Analyze() {
   useTitle("Analyze");
@@ -26,7 +26,7 @@ export function Analyze() {
 }
 
 function Workspace({ spec, dict, saved }: { spec: Spec; dict: Dict; saved: string | null }) {
-  const nav = useNavigate(), now = encode(spec), { past, future, lens } = useHistory();
+  const nav = useNavigate(), now = encode(spec), { past, future, lens, building } = useHistory();
   const [mark, setMark] = useState<Mark | null>(null), [listOpen, setListOpen] = useState(true), [narrowList, setNarrowList] = useState(false), [side, setSide] = useState<"how" | "coverage">("how"), [saving, setSaving] = useState(false), [ask2, setAsk2] = useState<"widen" | "everywhere" | null>(null);
   const go = useCallback((s: string) => void nav(`/analyze?${new URLSearchParams({ q: s })}`, { preventScrollReset: true }), [nav]);
   const commit = useCallback((s: Spec, text?: string) => {
@@ -71,13 +71,24 @@ function Workspace({ spec, dict, saved }: { spec: Spec; dict: Dict; saved: strin
   }, [spec]);
   const image = (type: "svg" | "png") => {
     if (!ans) return;
-    const rows = (spec.col ? ans.rowTotals : ans.rows).filter((x) => !x.sparse || !spec.row).slice(0, 30);
-    saveFigure({ title: ans.text.title, scope: `${ans.text.where}, ${ans.text.year}. ${ans.text.denominator ? `Denominator: ${ans.text.denominator}.` : `Weighted ${spec.unit}.`}${rows.length === 30 ? " Top 30 groups." : ""}`, source: `Source: synthetic generator, data release ${ans.release.release_no}.`, percent: spec.measure === "distribution" || spec.measure === "rate", rows: (rows.length ? rows : [ans.total]).map((x) => ({ label: x.l0 ?? "Total", value: x.value, text: said(x, { spec, metric }) })) }, type).then(() => say("Image ready."), (e) => say(message(e), true));
+    // The picture shows the answer on screen, in the chart’s order. Numbers, such as ages, run in their own order, so a cut keeps the first ones.
+    const s = ans.spec, row = dict.get(s.row ?? ""), all = row ? charted(ans, row) : [], rows = all.slice(0, 30);
+    const cut = all.length > 30 ? ` ${row?.kind === "number" || s.order !== "value" ? "First" : "Top"} 30 of ${num(all.length)} groups.` : "";
+    saveFigure({ title: ans.text.title, scope: `${ans.text.where}, ${ans.text.year}. ${ans.text.denominator ? `Denominator: ${ans.text.denominator}.` : `Weighted ${s.unit}.`}${cut}`, source: `Source: synthetic generator, data release ${ans.release.release_no}.`, percent: s.measure === "distribution" || s.measure === "rate", rows: (rows.length ? rows : [ans.total]).map((x) => ({ label: x.l0 ?? "Total", value: x.value, text: `${said(x, { spec: s, metric: dict.get(s.metric ?? "") })}${x.sparse && !x.suppressed ? ", thin sample" : ""}` })) }, type).then(() => say("Image ready."), (e) => say(message(e), true));
   };
   // While a new answer is on its way, the layout follows the answer still on screen.
   const drawn = ans?.spec.col ? dict.get(ans.spec.col) : undefined, chartOf = drawn?.kind === "number" ? drawn : null;
+  // On a short window the question starts folded, so the answer is in view. Dragging a field opens it, because the shelves are where it lands.
+  const [tall] = useState(() => innerHeight >= 800), unfolded = building ?? tall, unfold = (open: boolean) => { if (open !== unfolded) useHistory.setState({ building: open }); };
+  const tools = (
+    <div className="toolbar" role="toolbar" aria-label="Question tools">
+      <Btn icon="undo" hideLabel disabled={!past.length} onClick={undo}>Undo</Btn><Btn icon="redo" hideLabel disabled={!future.length} onClick={redo}>Redo</Btn>
+      <Btn onClick={() => commit(blank(), "Started empty.")}>Start empty</Btn><Examples commit={commit} />
+      <Btn icon="save" onClick={() => setSaving(true)}>Save</Btn><Link className="btn quiet" to="/analyze/saved">Saved analyses</Link>
+    </div>
+  );
   return (
-    <DragStage {...{ spec, dict, commit }} actions={a}>
+    <DragStage {...{ spec, dict, commit }} actions={a} onLift={() => unfold(true)}>
       <div className={`analyze ${listOpen ? "" : "no-list"}`}>
         <aside className={`side-list ${narrowList ? "show" : ""}`} aria-label="Fields" id="fields">
           <div className="row between"><h2>Fields</h2><Btn icon="left" kind="quiet" hideLabel onClick={() => { setListOpen(false); setNarrowList(false); }}>Hide the field list</Btn></div>
@@ -88,14 +99,11 @@ function Workspace({ spec, dict, saved }: { spec: Spec; dict: Dict; saved: strin
           <Btn icon="list" className="only-small" aria-expanded={narrowList} onClick={() => setNarrowList(!narrowList)}>{narrowList ? "Hide fields" : "Browse fields"}</Btn>
           <h1 className="sr">Analyze</h1>
           <Sentence spec={spec} dict={dict} a={a} commit={commit} />
-          <details className="builder" open><summary>Build the question</summary>
-            <div className="toolbar" role="toolbar" aria-label="Question tools">
-              <Btn icon="undo" hideLabel disabled={!past.length} onClick={undo}>Undo</Btn><Btn icon="redo" hideLabel disabled={!future.length} onClick={redo}>Redo</Btn>
-              <Btn onClick={() => commit(blank(), "Started empty.")}>Start empty</Btn><Examples commit={commit} />
-              <Btn icon="save" onClick={() => setSaving(true)}>Save</Btn><Link className="btn quiet" to="/analyze/saved">Saved analyses</Link>
-            </div>
+          <details className="builder" open={unfolded} onToggle={(e) => unfold(e.currentTarget.open)}><summary>Build the question</summary>
+            {unfolded && tools}
             <Shelves spec={spec} dict={dict} actions={a} commit={commit} />
           </details>
+          {!unfolded && tools}
           <section className="results" aria-label="Results" aria-busy={busy}>
             <div className="pin"><p><b>{spec.unit === "people" ? "People" : "Households"}</b><span>{spec.year}</span><span>{{ distribution: "Distribution", rate: "Within-group rate", count: "Weighted count", median: `Median ${metric?.label.toLowerCase() ?? ""}` }[spec.measure]}</span><span>{ans?.text.where}</span><span>Release {ans?.release.release_no}</span></p>{busy && ans && <em role="status">Updating…</em>}</div>
             {r.error && !busy ? <div className="notice bad" role="alert"><Icon name="alert" /><div><p>{message(r.error)}</p><div className="row"><Btn onClick={() => void r.refetch()}>Try again</Btn>{past.length > 0 && <Btn icon="undo" onClick={undo}>Undo the last change</Btn>}</div></div></div> : null}
@@ -137,9 +145,8 @@ function Workspace({ spec, dict, saved }: { spec: Spec; dict: Dict; saved: strin
 /** The question as an editable sentence, with a box for everyday wording. */
 function Sentence({ spec, dict, a, commit }: { spec: Spec; dict: Dict; a: Actions; commit: (s: Spec, t?: string) => void }) {
   const phrase = (shelf: "base" | "match") => (["all", "any", "none"] as const).flatMap((b) => spec[shelf][b].map((r, i) => {
-    const lead = i === 0 && b === "none" ? "but not " : b === "any" && i > 0 ? "or " : b === "any" && spec[shelf].any.length > 1 ? "either " : "", path: Path = [shelf, b, i];
-    if (!isLeaf(r)) return <span key={shelf + b + i}>{lead}({[...r.all, ...r.any, ...r.none].filter(isLeaf).map((x) => clause(x, dict)).join(", ")}) </span>;
-    return <span key={shelf + b + i}>{lead}<button type="button" className="blank" onClick={() => a.edit(path)}>{clause(r, dict)}</button> </span>;
+    const { lead, text } = spoken(spec, shelf, b, i, dict), path: Path = [shelf, b, i];
+    return <span key={shelf + b + i}>{lead}{isLeaf(r) ? <button type="button" className="blank" onClick={() => a.edit(path)}>{text}</button> : text} </span>;
   }));
   const where = <button type="button" className="blank" onClick={a.openScope}>{!spec.counties.length ? "New York State" : spec.counties.length < 4 ? spec.counties.map((c) => dict.get("county")?.codes.find((x) => x.code === c)?.label).join(" and ") : `${spec.counties.length} counties`}</button>;
   const year = <select className="blank" aria-label="Year" value={spec.year} onChange={(e) => commit({ ...spec, year: Number(e.target.value) }, `Snapshot ${e.target.value}.`)}>{YEARS.map((y) => <option key={y}>{y}</option>)}</select>;
@@ -190,7 +197,7 @@ function Guided({ commit }: { commit: (s: Spec, t?: string) => void }) {
       {found && <div className="guided" role="group" aria-label="What was understood">
         {found.unused.length > 0 && <p className="notice"><Icon name="alert" />Not used: {found.unused.map((w) => `“${w}”`).join(", ")}. The result won’t reflect {found.unused.length === 1 ? "this word" : "these words"}.</p>}
         {found.ask.map((x) => <fieldset key={x.id}><legend>{x.question}</legend>{x.options.map((o, i) => <label key={o.label} className="check"><input type="radio" name={x.id} checked={picked[x.id] === i} onChange={() => setPicked({ ...picked, [x.id]: i })} /><span>{o.label}</span></label>)}</fieldset>)}
-        {!found.ask.length && <p>Everything was understood.</p>}
+        {!found.ask.length && !found.unused.length && <p>Everything was understood.</p>}
         <div className="row end"><Btn onClick={() => setOpen(false)}>Cancel</Btn><Btn kind="solid" disabled={!ready} onClick={use}>Build this question</Btn></div>
       </div>}
     </Dialog>
