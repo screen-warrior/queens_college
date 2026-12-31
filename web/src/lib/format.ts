@@ -33,5 +33,7 @@ export function reading(measure: Measure, n: number | null, metric?: Field | nul
 /** A stored moment shows its New York date. A plain date, such as a due date, has no time zone to move between. */
 export const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: iso.includes("T") ? "America/New_York" : "UTC" });
 export const plural = (n: number, one: string, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`;
+/** Ends a sentence with a period, unless the title at its end already closes it, as in “Who gets the window?” */
+export const ended = (text: string) => (/[.?!]”?$/.test(text) ? text : `${text}.`);
 export const isSpecial = (c: Code | undefined) => c === "~unknown" || c === "~na";
 export const DISCLOSURE = "Synthetic data. Every observation, person and result is fictional.";

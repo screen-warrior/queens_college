@@ -10,12 +10,12 @@ from fastapi.responses import JSONResponse, Response
 
 from ..art import draw
 from ..db import reading, release
-from ..search import KINDS, neighbors, node, search, snippet, words
+from ..search import KINDS, neighbors, node, search, shorten, snippet, words
 from .common import DISCLOSURE, cfg, missing
 
 router = APIRouter()
 NodeId = r"^[a-z]+:[A-Za-z0-9_-]{1,60}$"
-CARD = "item_id AS id,title,description,kind,format,year,place,county,county_fips AS fips,exhibit_id,exhibit_title,alt,substr(excerpt,1,190) AS excerpt"
+CARD = "item_id AS id,title,description,kind,format,year,place,county,county_fips AS fips,exhibit_id,exhibit_title,alt,excerpt"
 
 
 @router.get("/api/archive")
@@ -77,13 +77,13 @@ def archive(
         rows = [
             dict(r)
             for r in db.execute(
-                f"SELECT {CARD},excerpt AS whole {body} ORDER BY {order} LIMIT 24 OFFSET ?",
+                f"SELECT {CARD} {body} ORDER BY {order} LIMIT 24 OFFSET ?",
                 [*args, *order_args, (page - 1) * 24],
             )
         ]
         for r in rows:
-            whole = r.pop("whole")
-            r["parts"] = snippet(f"{r['description']} {whole or ''}", terms) if terms else None
+            r["parts"] = snippet(f"{r['description']} {r['excerpt'] or ''}", terms) if terms else None
+            r["excerpt"] = r["excerpt"] and shorten(r["excerpt"], 190)
         return {
             "total": total,
             "items": rows,
@@ -211,6 +211,8 @@ def exhibit(request: Request, exhibit_id: str):
                 (exhibit_id,),
             )
         ]
+        for r in items:
+            r["excerpt"], r["text"] = (r["text"] and shorten(r["text"], n) for n in (190, 240))
         near = {
             w: db.execute(
                 f"SELECT exhibit_id AS id,title FROM exhibit WHERE position{op}? ORDER BY position {o} LIMIT 1",
@@ -250,10 +252,11 @@ def find(
     county: Annotated[str | None, Query(pattern=r"^36\d{3}$")] = None,
     page: Annotated[int, Query(ge=1, le=100)] = 1,
     size: Annotated[int, Query(ge=1, le=50)] = 20,
+    width: Annotated[int, Query(ge=40, le=400)] = 170,
 ):
     with reading(cfg(request).db) as db:
         return {
-            **search(db, q, kind if kind in KINDS else None, county, page, size),
+            **search(db, q, kind if kind in KINDS else None, county, page, size, width),
             "page": page,
             "size": size,
             "release": release(db),
@@ -262,19 +265,25 @@ def find(
 
 
 @router.get("/api/connections/{node_id}")
-def connections(request: Request, node_id: str, page: Annotated[int, Query(ge=1, le=200)] = 1):
+def connections(request: Request, node_id: str, page: Annotated[int, Query(ge=1, le=200)] = 1, via: str = ""):
     with reading(cfg(request).db) as db:
         n = node(db, node_id)
         if n is None:
             raise missing("record")
         counties = [n["fips"]] if n["fips"] else []
-        if n["kind"] == "subject":  # one subject can span several counties
+        if n["kind"] in ("subject", "organization"):  # these can span several counties
             counties = [
                 r[0]
                 for r in db.execute(
-                    "SELECT DISTINCT c.county_fips FROM links l JOIN catalog c ON c.doc_id=l.src WHERE l.dst=? AND c.county_fips IS NOT NULL ORDER BY 1",
+                    "SELECT DISTINCT c.county_fips FROM (SELECT src AS other FROM links WHERE dst=?1 UNION ALL SELECT dst FROM links WHERE src=?1) l JOIN catalog c ON c.doc_id=l.other WHERE c.county_fips IS NOT NULL ORDER BY 1",
                     (node_id,),
                 )
             ]
         n["body"] = n["body"].split("\n")[0]
-        return {"node": n, "counties": counties, **neighbors(db, node_id, page), "synthetic": True}
+        # The steps that led here, each one once. A step that doesn't exist is left out.
+        steps = [s for s in dict.fromkeys(via.split(",")) if s != node_id][-6:]
+        titles = dict(
+            db.execute(f"SELECT doc_id,title FROM catalog WHERE doc_id IN ({','.join('?' * len(steps))})", steps)
+        )
+        path = [{"id": s, "title": titles[s]} for s in steps if s in titles]
+        return {"node": n, "counties": counties, "path": path, **neighbors(db, node_id, page), "synthetic": True}

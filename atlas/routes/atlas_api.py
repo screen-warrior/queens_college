@@ -484,15 +484,15 @@ def organization(request: Request, org_id: str):
                 {
                     "service": f["label"],
                     "hours": f["hours"],
+                    # Always a list. It is empty when nobody has confirmed the languages.
+                    "languages_known": bool(f["languages_known"]),
                     "languages": [
                         r[0]
                         for r in db.execute(
                             "SELECT label FROM offering_language JOIN language ON code=language_code WHERE offering_id=? ORDER BY label",
                             (f["offering_id"],),
                         )
-                    ]
-                    if f["languages_known"]
-                    else None,
+                    ],
                 }
                 for f in db.execute(
                     "SELECT f.*,v.label FROM offering f JOIN service v USING(service_id) WHERE site_id=? ORDER BY v.label",

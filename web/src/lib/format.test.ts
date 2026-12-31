@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { day, signed } from "./format";
+import { day, ended, signed } from "./format";
 import { niceMax, percentMax, topOf } from "./scale";
 
 describe("dates", () => {
@@ -9,6 +9,13 @@ describe("dates", () => {
     expect(day("2026-07-02T03:59:00Z")).toBe("Jul 1, 2026");
   });
   it("leaves a plain date alone", () => { expect(day("2027-01-12")).toBe("Jan 12, 2027"); });
+});
+
+describe("sentences that end with a title", () => {
+  it("get a period unless the title brings its own end", () => {
+    expect(["Stair sign", "“Stair sign”", "Co."].map(ended)).toEqual(["Stair sign.", "“Stair sign”.", "Co."]);
+    for (const title of ["Who gets the window?", "“Who gets the window?”", "Closed today!", "It is quiet here."]) expect(ended(title)).toBe(title);
+  });
 });
 
 describe("differences", () => {

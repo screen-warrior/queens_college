@@ -75,6 +75,12 @@ def slug(label: str) -> str:
     return "-".join(re.findall(r"[a-z0-9]+", label.lower()))
 
 
+def article(words: str) -> str:
+    """Sound decides, not spelling: an hour, but a university and a one-page note."""
+    vowel = re.match(r"(?!one\b|once\b|uni[^dmn]|u[brst][aeiou]|uk|eu|ew)[aeiou]|hour|honest|honor|heir", words.lower())
+    return f"{'an' if vowel else 'a'} {words}"
+
+
 def parse(text: str) -> list[dict]:
     out: list[dict] = []
     for line in text.splitlines():
@@ -111,7 +117,7 @@ def compose(ex: dict, count: int, rng: random.Random) -> list[dict]:
             "Transcript",
             "Oral history",
             f"Sample narrator, {role} — {quote}",
-            about=f"A fictional transcript. The narrator is a {role}.",
+            about=f"A fictional transcript. The narrator is {article(role)}.",
         )
     for i in range(4):
         name, motif, detail = objs[i + 4]
