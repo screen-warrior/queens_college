@@ -72,7 +72,7 @@ function Workspace({ spec, dict, saved }: { spec: Spec; dict: Dict; saved: strin
   const image = (type: "svg" | "png") => {
     if (!ans) return;
     const rows = (spec.col ? ans.rowTotals : ans.rows).filter((x) => !x.sparse || !spec.row).slice(0, 30);
-    saveFigure({ title: ans.text.title, scope: `${ans.text.where}, ${ans.text.year}. ${ans.text.denominator ? `Denominator: ${ans.text.denominator}.` : `Weighted ${spec.unit}.`}${rows.length === 30 ? " Top 30 groups." : ""}`, source: `Source: synthetic generator, data release ${ans.release.release_no}.`, rows: (rows.length ? rows : [ans.total]).map((x) => ({ label: x.l0 ?? "Total", value: x.value, text: said(x, { spec, metric }) })) }, type).then(() => say("Image ready."), (e) => say(message(e), true));
+    saveFigure({ title: ans.text.title, scope: `${ans.text.where}, ${ans.text.year}. ${ans.text.denominator ? `Denominator: ${ans.text.denominator}.` : `Weighted ${spec.unit}.`}${rows.length === 30 ? " Top 30 groups." : ""}`, source: `Source: synthetic generator, data release ${ans.release.release_no}.`, percent: spec.measure === "distribution" || spec.measure === "rate", rows: (rows.length ? rows : [ans.total]).map((x) => ({ label: x.l0 ?? "Total", value: x.value, text: said(x, { spec, metric }) })) }, type).then(() => say("Image ready."), (e) => say(message(e), true));
   };
   // While a new answer is on its way, the layout follows the answer still on screen.
   const drawn = ans?.spec.col ? dict.get(ans.spec.col) : undefined, chartOf = drawn?.kind === "number" ? drawn : null;

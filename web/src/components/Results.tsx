@@ -17,6 +17,9 @@ type Pick = (m: Mark | null) => void;
 export const said = (c: Cell, a: Pick2) => (c.suppressed ? "Hidden, under 5 profiles" : reading(a.spec.measure, c.value, a.metric));
 interface Pick2 { spec: Spec; metric?: Field | null }
 
+/** A percentage axis has its own steps, so a small change in the data never rescales the chart. */
+const inPercent = (s: Spec) => s.measure === "distribution" || s.measure === "rate";
+
 /** The answer in one line, then its numerator and denominator in words and figures. */
 export function Headline({ a, metric }: { a: Answer; metric?: Field | null }) {
   const t = a.total, u = a.text.unit, m = a.spec.measure;
@@ -47,15 +50,15 @@ export function ResultChart({ a, dict, mark, pick }: { a: Answer; dict: Dict; ma
   const rows = a.spec.col ? ranked(a, a.rowTotals, row) : a.rows, on = mark?.field === row.key ? String(mark.code) : null;
   const choose = pick && ((id: string) => { const r = rows.find((x) => String(x.g0) === id); if (r) pick(on === id ? null : { field: row.key, code: r.g0!, label: r.l0! }); });
   if (row.kind === "number") return <NumberColumns a={a} rows={rows} axis="0" field={row} mark={mark} pick={pick} />;
-  return <Bars caption={a.text.title} selected={on} onPick={choose} bars={rows.map((r) => ({ id: String(r.g0), label: r.l0!, value: r.value, text: said(r, { spec: a.spec, metric }), sparse: r.sparse, special: isSpecial(r.g0), note: r.denominator ? `${num(r.matched)} of ${num(r.denominator)}` : undefined }))} />;
+  return <Bars percent={inPercent(a.spec)} caption={a.text.title} selected={on} onPick={choose} bars={rows.map((r) => ({ id: String(r.g0), label: r.l0!, value: r.value, text: said(r, { spec: a.spec, metric }), sparse: r.sparse, special: isSpecial(r.g0), note: r.denominator ? `${num(r.matched)} of ${num(r.denominator)}` : undefined }))} />;
 }
 export function NumberColumns({ a, rows, axis, field, mark, pick }: { a: Answer; rows: Cell[]; axis: "0" | "1"; field: Field; mark: Mark | null; pick?: Pick }) {
   const g = `g${axis}` as "g0" | "g1", cols = trim(rows, g, field).filter((r) => typeof r[g] === "number" && (r.value ?? 0) >= 0).map((r) => ({ id: Number(r[g]), label: field.key === "age" ? `Age ${r[g]}` : `${field.label} ${r[g]}`, value: r.value ?? 0, text: said(r, { spec: a.spec }) }));
-  return <Columns cols={cols} caption={`${a.text.title}, by ${field.label.toLowerCase()}`} selected={mark?.field === field.key ? Number(mark.code) : null} onPick={pick && ((id) => pick(mark?.field === field.key && mark.code === id ? null : { field: field.key, code: id, label: field.key === "age" ? `age ${id}` : `${field.label} ${id}` }))} />;
+  return <Columns percent={inPercent(a.spec)} cols={cols} caption={`${a.text.title}, by ${field.label.toLowerCase()}`} selected={mark?.field === field.key ? Number(mark.code) : null} onPick={pick && ((id) => pick(mark?.field === field.key && mark.code === id ? null : { field: field.key, code: id, label: field.key === "age" ? `age ${id}` : `${field.label} ${id}` }))} />;
 }
 
 export function ResultTable({ a, dict, mark, pick }: { a: Answer; dict: Dict; mark: Mark | null; pick?: Pick }) {
-  const row = dict.get(a.spec.row ?? ""), metric = dict.get(a.spec.metric ?? ""), share = a.spec.measure === "distribution" || a.spec.measure === "rate";
+  const row = dict.get(a.spec.row ?? ""), metric = dict.get(a.spec.metric ?? ""), share = inPercent(a.spec);
   const line = (r: Cell, key: string, label: string, head = false) => (
     <tr key={key} className={`${mark && mark.field === row?.key && mark.code === r.g0 ? "on" : ""} ${head ? "sum" : ""}`}>
       <th scope="row">{pick && row && !head && r.g0 !== "~na" ? <button type="button" className="textlink" aria-pressed={mark?.field === row.key && mark.code === r.g0} onClick={() => pick({ field: row.key, code: r.g0!, label })}>{label}</button> : label}</th>
@@ -97,7 +100,7 @@ export function TrendView({ spec, dict, goYear }: { spec: Spec; dict: Dict; goYe
   const series = t.apart ? spec.counties.map((c) => ({ id: c, label: String(names.get(c)), points: t.points.map((p) => ({ x: p.year, y: p.rows.find((r) => r.g0 === c)?.value ?? null })) })) : [{ id: "all", label: "Total", points: t.points.map((p) => ({ x: p.year, y: p.total.value })) }];
   return (
     <div aria-busy={q.isPlaceholderData}>
-      <Lines series={series} format={tell} focus={spec.year} onFocus={goYear} caption="Result by snapshot" height={270} />
+      <Lines percent={inPercent(spec)} series={series} format={tell} focus={spec.year} onFocus={goYear} caption="Result by snapshot" height={270} />
       <table className="tight"><caption>Each snapshot is a different invented population.</caption><thead><tr><th scope="col">Snapshot</th>{series.map((s) => <th key={s.id} scope="col">{s.label}</th>)}<th scope="col">Out of</th><th scope="col">Profiles</th></tr></thead><tbody>{t.points.map((p) => <tr key={p.year} className={p.year === spec.year ? "on" : ""}><th scope="row">{p.year}</th>{series.map((s) => <td key={s.id}>{tell(s.points.find((x) => x.x === p.year)?.y ?? null)}</td>)}<td>{num(p.total.denominator)}</td><td>{num(p.total.profiles)}</td></tr>)}</tbody></table>
       {t.note && <p className="hint">{t.note}</p>}
     </div>

@@ -139,11 +139,11 @@ function Statewide({ counties, state, year, setYear, select, theme, themeTitle }
   return (
     <div className="evidence">
       <h2>New York State</h2>
-      {theme && <><p className="figure"><span className="big">{pct(theme.total.value)}</span><span>{themeTitle}. {num(theme.total.matched)} of {num(theme.total.denominator)} {theme.text.unit} with a known answer.</span></p><h3>Highest percentages in {year}</h3><Bars bars={ranked} caption={`Counties by ${themeTitle}`} onPick={select} first={8} /><h3>Sample AAPI group</h3></>}
+      {theme && <><p className="figure"><span className="big">{pct(theme.total.value)}</span><span>{themeTitle}. {num(theme.total.matched)} of {num(theme.total.denominator)} {theme.text.unit} with a known answer.</span></p><h3>Highest percentages in {year}</h3><Bars percent bars={ranked} caption={`Counties by ${themeTitle}`} onPick={select} first={8} /><h3>Sample AAPI group</h3></>}
       <p className="figure"><span className="big">{pct(now?.share)}</span><span>{num(now?.aapi)} of {num(now?.total)} residents in {year}</span></p>
       <p>Choose a county on the map, in the list above or below.</p>
-      <h3>Highest shares in {year}</h3><Bars bars={bars} caption={`Counties by share in ${year}`} onPick={select} first={8} />
-      <h3>Statewide share</h3><Lines series={[{ id: "ny", label: "State", points: state.map((s) => ({ x: s.year, y: s.share })) }]} format={(n) => pct(n)} focus={year} onFocus={setYear} caption="Statewide sample AAPI share by snapshot" height={190} />
+      <h3>Highest shares in {year}</h3><Bars percent bars={bars} caption={`Counties by share in ${year}`} onPick={select} first={8} />
+      <h3>Statewide share</h3><Lines percent series={[{ id: "ny", label: "State", points: state.map((s) => ({ x: s.year, y: s.share })) }]} format={(n) => pct(n)} focus={year} onFocus={setYear} caption="Statewide sample AAPI share by snapshot" height={190} />
     </div>
   );
 }
@@ -161,10 +161,10 @@ function Evidence({ county, compare, year, setYear, theme, themeTitle, pickCompa
         {theme && <div className="figure"><span className="big">{pct(cell?.value)}</span><span>{themeTitle}. {cell?.value == null ? "No eligible records." : `${num(cell.matched)} of ${num(cell.denominator)} ${theme.text.unit} with a known answer. ${num(cell.missing)} unknown.`}{cell?.sparse ? " Fewer than 5 profiles, so illustrative only." : ""}</span></div>}
         <div className="figure"><span className="big">{pct(a.now.share)}</span><span>{num(a.now.aapi)} of {num(a.now.total)} residents are in the sample AAPI group, {year}</span></div>
         <p role="status">{d.sentence}</p>
-        <Bars caption="Share compared" bars={[{ id: a.fips, label: a.name, value: a.now.share, text: pct(a.now.share) }, ...(b ? [{ id: b.fips, label: b.name, value: b.now.share, text: pct(b.now.share) }] : []), { id: "ny", label: "State", value: d.state.share, text: pct(d.state.share), tone: "muted" }]} compare={b?.fips} selected={a.fips} />
+        <Bars percent caption="Share compared" bars={[{ id: a.fips, label: a.name, value: a.now.share, text: pct(a.now.share) }, ...(b ? [{ id: b.fips, label: b.name, value: b.now.share, text: pct(b.now.share) }] : []), { id: "ny", label: "State", value: d.state.share, text: pct(d.state.share), tone: "muted" }]} compare={b?.fips} selected={a.fips} />
         {!b && <p><button type="button" className="textlink" onClick={() => pickCompare(county === "36047" ? "36081" : "36047")}>Compare with {county === "36047" ? "Queens" : "Kings"} County</button></p>}
         <h3>All snapshots</h3>
-        <Lines series={[a, ...(b ? [b] : [])].map((c) => ({ id: c.fips, label: c.name, points: c.series.map((s) => ({ x: s.year, y: s.share })) }))} format={(n) => pct(n)} focus={year} onFocus={setYear} caption={`Share by snapshot for ${a.name}${b ? ` and ${b.name}` : ""}`} height={210} />
+        <Lines percent series={[a, ...(b ? [b] : [])].map((c) => ({ id: c.fips, label: c.name, points: c.series.map((s) => ({ x: s.year, y: s.share })) }))} format={(n) => pct(n)} focus={year} onFocus={setYear} caption={`Share by snapshot for ${a.name}${b ? ` and ${b.name}` : ""}`} height={210} />
         <table className="tight"><caption>Change from {a.first.year} to {year}</caption><thead><tr><th scope="col">County</th><th scope="col">Share, in percentage points</th><th scope="col">Count, in percent</th></tr></thead><tbody>{[a, ...(b ? [b] : [])].map((c) => <tr key={c.fips}><th scope="row">{c.name}</th><td>{signed(c.points)}</td><td>{signed(c.change)}%</td></tr>)}</tbody></table>
         <h3>Stories from {a.name}{b ? ` and ${b.name}` : ""}</h3>
         {d.stories.length ? <ul className="links">{d.stories.map((s) => <li key={s.exhibit_id}><Link to={`/exhibits/${s.exhibit_id}`}>{s.title}</Link><span className="hint">{s.name}</span></li>)}</ul> : <p>No archive objects are set in this county. <Link to="/exhibits">See all exhibits</Link>.</p>}

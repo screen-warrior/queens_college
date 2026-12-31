@@ -35,3 +35,9 @@ export function niceMax(n: number): number {
   const p = 10 ** Math.floor(Math.log10(n));
   return [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map((m) => m * p).find((m) => m >= n) ?? 10 * p;
 }
+/** The top of a percentage axis moves in wide steps, so a share that rises from 25.0 to 25.5 gets a longer bar and the others keep theirs. */
+export function percentMax(n: number): number {
+  const step = n > 10 ? 10 : n > 1 ? 2 : 0;
+  return step ? step * Math.ceil(n / step - 1e-9) : niceMax(n);
+}
+export const topOf = (values: (number | null | undefined)[], percent = false) => (percent ? percentMax : niceMax)(Math.max(0, ...values.map((v) => v ?? 0)));

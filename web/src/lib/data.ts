@@ -1,4 +1,4 @@
-import { QueryClient, keepPreviousData, useQuery } from "@tanstack/react-query";
+import { QueryClient, focusManager, keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { ApiError, api } from "./api";
 import type { Atlas, Field, Release } from "./types";
@@ -16,7 +16,18 @@ export function useDictionary() {
   const dict = useMemo(() => new Map((q.data?.fields ?? []).map((f) => [f.key, f])), [q.data]);
   return { ...q, dict };
 }
-/** Notice a publication or reset made in another tab, without extending the session. */
+// Two windows side by side both stay visible, so a click into one of them counts as a return, like a tab switch.
+focusManager.setEventListener((back) => {
+  const seen = () => back();
+  addEventListener("visibilitychange", seen);
+  addEventListener("focus", seen);
+  return () => { removeEventListener("visibilitychange", seen); removeEventListener("focus", seen); };
+});
+// A change made here is mentioned to the other open windows, with no details. Each asks the service what is current.
+const others = "BroadcastChannel" in window ? new BroadcastChannel("atlas-data") : null;
+others?.addEventListener("message", () => void client.refetchQueries({ queryKey: ["release"] }));
+
+/** Notice a publication or reset made in another tab or window, without extending the session. */
 export function useRelease() {
   const q = useQuery({ queryKey: ["release"], queryFn: () => api<Release>("/api/health", { passive: true }), refetchOnWindowFocus: "always", staleTime: 0 });
   const stamp = q.data ? `${q.data.revision}.${q.data.archive_revision}` : null;
@@ -28,7 +39,7 @@ export function useRelease() {
   }, [stamp, seen]);
   return q.data;
 }
-export const refreshAll = () => client.invalidateQueries();
+export const refreshAll = () => { others?.postMessage("changed"); return client.invalidateQueries(); };
 export function useDebounced<T>(value: T, ms: number): T {
   const [v, set] = useState(value);
   useEffect(() => { const t = setTimeout(() => set(value), ms); return () => clearTimeout(t); }, [value, ms]);

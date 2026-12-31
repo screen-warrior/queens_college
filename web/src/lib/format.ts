@@ -11,7 +11,11 @@ export function pct(n: number | null | undefined): string {
   if (n < 0.01) return "<0.01%";
   return `${n.toFixed(n < 1 ? 2 : 1)}%`;
 }
-export const signed = (n: number, digits = 1) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n).toFixed(digits)}`;
+/** Rounds first, so a difference too small to show reads as zero and not as minus zero. */
+export function signed(n: number, digits = 1): string {
+  const text = Math.abs(n).toFixed(digits);
+  return `${Number(text) === 0 ? "" : n > 0 ? "+" : "−"}${text}`;
+}
 export const compact = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : whole.format(n));
 
 export function amount(f: Pick<Field, "fmt">, n: number): string {
@@ -26,7 +30,8 @@ export function reading(measure: Measure, n: number | null, metric?: Field | nul
   if (measure === "median") return metric ? amount(metric, n) : num(n);
   return pct(n);
 }
-export const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
+/** A stored moment shows its New York date. A plain date, such as a due date, has no time zone to move between. */
+export const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: iso.includes("T") ? "America/New_York" : "UTC" });
 export const plural = (n: number, one: string, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`;
 export const isSpecial = (c: Code | undefined) => c === "~unknown" || c === "~na";
 export const DISCLOSURE = "Synthetic data. Every observation, person and result is fictional.";

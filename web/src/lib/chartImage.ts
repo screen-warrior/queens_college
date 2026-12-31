@@ -1,9 +1,9 @@
 /** Self-contained figures: title, scope, source and the synthetic label travel inside the picture. */
 import { saveBlob } from "./api";
 import { DISCLOSURE } from "./format";
-import { niceMax } from "./scale";
+import { topOf } from "./scale";
 
-export interface Figure { title: string; scope: string; source: string; rows: { label: string; value: number | null; text: string }[] }
+export interface Figure { title: string; scope: string; source: string; percent?: boolean; rows: { label: string; value: number | null; text: string }[] }
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 function wrap(s: string, n: number): string[] {
   const out = [""];
@@ -11,7 +11,7 @@ function wrap(s: string, n: number): string[] {
   return out.map((l) => l.trim()).filter(Boolean);
 }
 export function figureSvg(f: Figure): string {
-  const head = wrap(f.title, 66), scope = wrap(f.scope, 100), top = 34 + head.length * 28 + scope.length * 20, h = top + 30 + f.rows.length * 26, max = niceMax(Math.max(0, ...f.rows.map((r) => r.value ?? 0)));
+  const head = wrap(f.title, 66), scope = wrap(f.scope, 100), top = 34 + head.length * 28 + scope.length * 20, h = top + 30 + f.rows.length * 26, max = topOf(f.rows.map((r) => r.value), f.percent);
   const text = (x: number, y: number, s: string, o = "") => `<text x="${x}" y="${y}" ${o}>${esc(s)}</text>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="${h + 74}" viewBox="0 0 900 ${h + 74}" font-family="'Public Sans','Segoe UI',Arial,sans-serif" font-size="14" fill="#000"><title>${esc(f.title)}</title><rect width="900" height="100%" fill="#fff"/><rect width="900" height="6" fill="#E71939"/>
 ${head.map((l, i) => text(30, 44 + i * 28, l, 'font-size="22" font-weight="700"')).join("")}${scope.map((l, i) => text(30, 44 + head.length * 28 + i * 20 - 4, l, 'fill="#444"')).join("")}
