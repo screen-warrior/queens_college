@@ -1,4 +1,5 @@
-"""Times the full dataset through the real app and checks answers against separate SQL. Uses a temporary copy.
+"""Times the full dataset through the real app and prints the timings, sizes and one total. It checks no answers.
+Uses a temporary copy.
 
 python tools/measure.py            (takes about half a minute)
 """

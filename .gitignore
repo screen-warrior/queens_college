@@ -1,5 +1,6 @@
 # Contains the shared demo key or tender material: never commit
-docs/master.md
+docs/[Mm][Aa][Ss][Tt][Ee][Rr]*
+*[Mm][Aa][Ss][Tt][Ee][Rr]?[Pp][Rr][Oo][Mm][Pp][Tt]*
 aaari-brief/
 *.pdf
 *.env

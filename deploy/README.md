@@ -5,7 +5,7 @@ One small Linux server with Docker is enough. Building the data peaked at 490 MB
 **Not tested yet:** the container image and Caddy setup have not been run. The app's behind-a-proxy mode has automated tests.
 
 1. Point the domain's A record at the server. Open ports 80 and 443 only.
-2. Copy the project to the server without `docs/master.md`, `aaari-brief/` or any tender PDF.
+2. Copy only these to a new folder on the server: `.dockerignore`, `pyproject.toml`, `uv.lock`, `atlas/`, `fixtures/`, `deploy/`, and `web/` without `node_modules/`. Copy nothing else, so briefs, tender files, `docs/` and local data never reach the server.
 3. Create two private files in `deploy/`:
 
    `server.env`
