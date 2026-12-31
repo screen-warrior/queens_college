@@ -51,8 +51,8 @@ const addChoices = (f: Field, spec: Spec, a: Actions): (Choice | string)[] => [
   { label: "Measure, as a median", onPick: () => a.place(f, "metric"), why: whyNot(f, "metric", spec) },
 ];
 
-/** Hosts dragging for the field list and the shelves. */
-export function DragStage({ spec, dict, commit, actions: a, children }: Props & { actions: Actions }) {
+/** Hosts dragging for the field list and the shelves. `onLift` runs as a drag starts, so the shelves can come into view. */
+export function DragStage({ spec, dict, commit, actions: a, onLift, children }: Props & { actions: Actions; onLift: () => void }) {
   const [held, setHeld] = useState<Carried | null>(null), [over, setOver] = useState<string | null>(null);
   const reduced = useMotion((s) => s.reduced);
   const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 6 } }), useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 8 } }));
@@ -74,7 +74,7 @@ export function DragStage({ spec, dict, commit, actions: a, children }: Props & 
   };
   return (
     <DndContext sensors={sensors} collisionDetection={(x) => { const p = pointerWithin(x); return p.length ? p : rectIntersection(x); }} measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
-      onDragStart={(e: DragStartEvent) => setHeld(e.active.data.current as Carried)} onDragOver={(e) => setOver(e.over ? String(e.over.id) : null)} onDragEnd={end} onDragCancel={() => { setHeld(null); setOver(null); }}
+      onDragStart={(e: DragStartEvent) => { setHeld(e.active.data.current as Carried); onLift(); }} onDragOver={(e) => setOver(e.over ? String(e.over.id) : null)} onDragEnd={end} onDragCancel={() => { setHeld(null); setOver(null); }}
       accessibility={{ announcements: { onDragStart: () => "Picked up.", onDragOver: () => undefined, onDragEnd: () => undefined, onDragCancel: () => "Cancelled." } }}>
       <div className={`stage-dnd ${held ? "dragging" : ""}`} data-held={held?.field?.key}>{children}</div>
       <DragOverlay dropAnimation={reduced ? null : { duration: 220, easing: "cubic-bezier(.2,.8,.2,1)" }}>{held && <div className={`ghost ${why ? "no" : ""}`}><b>{held.kind === "rule" && isLeaf(held.rule) ? `${chip(held.rule, dict).name}: ${chip(held.rule, dict).value}` : held.field?.label}</b>{target && <small>{why ?? `${NAMES[target]}${bucket === "all" ? "" : `: ${BUCKETS[bucket]}`}`}</small>}</div>}</DragOverlay>

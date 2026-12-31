@@ -162,9 +162,12 @@ function amounts(f: Field, r: Leaf): string {
   const v = r.value;
   const one = (n: Code | undefined) => amount(f, Number(n));
   if (Array.isArray(v)) return v[0] === v[1] ? one(v[0]) : `${one(v[0])}–${one(v[1])}`;
+  if (f.fmt === "year") return { eq: String(v), gte: `${v} or later`, gt: `after ${v}`, lte: `${v} or earlier`, lt: `before ${v}` }[r.op as "eq"] ?? "";
   return { eq: one(v ?? 0), gte: `${one(v ?? 0)} or more`, gt: `over ${one(v ?? 0)}`, lte: `${one(v ?? 0)} or less`, lt: `under ${one(v ?? 0)}` }[r.op as "eq"] ?? "";
 }
 export const codeLabel = (f: Field, c: Code) => f.codes.find((x) => x.code === c)?.label ?? String(c);
+/** “a, b or c”. When a value holds an “or” itself, a comma keeps the values apart. */
+const either = (said: string[]) => (said.length < 2 ? (said[0] ?? "") : `${said.slice(0, -1).join(", ")}${said.some((t) => t.includes(" or ")) ? "," : ""} or ${said.at(-1)}`);
 
 /** A chip: the field, then its values. */
 export function chip(r: Leaf, dict: Dict): { name: string; value: string } {
@@ -174,7 +177,7 @@ export function chip(r: Leaf, dict: Dict): { name: string; value: string } {
   if (f.kind === "number") return { name: f.label, value: amounts(f, r) };
   const codes = Array.isArray(r.value) ? r.value : [r.value ?? ""];
   const said = codes.map((c) => codeLabel(f, c));
-  return { name: f.label, value: said.length > 3 ? `${said.slice(0, 2).join(", ")} + ${said.length - 2} more` : said.join(" or ") };
+  return { name: f.label, value: said.length > 3 ? `${said.slice(0, 2).join(", ")} + ${said.length - 2} more` : either(said) };
 }
 /** The same rule inside a sentence, such as “born in South Korea”. */
 export function clause(r: Leaf, dict: Dict): string {
@@ -188,15 +191,26 @@ export function clause(r: Leaf, dict: Dict): string {
       if (Array.isArray(v)) return v[0] === v[1] ? `age ${v[0]}` : `ages ${v[0]} through ${v[1]}`;
       return { eq: `exactly age ${v}`, gte: `ages ${v} and over`, gt: `over age ${v}`, lte: `ages ${v} and under`, lt: `under age ${v}` }[r.op as "eq"];
     }
-    const say = Array.isArray(v) ? `${n(v[0])} to ${n(v[1])}` : { eq: `exactly ${n(v ?? 0)}`, gte: `at least ${n(v ?? 0)}`, gt: `more than ${n(v ?? 0)}`, lte: `${n(v ?? 0)} or less`, lt: `less than ${n(v ?? 0)}` }[r.op as "eq"];
+    const say = f.fmt === "year" ? (Array.isArray(v) ? `from ${v[0]} to ${v[1]}` : { eq: `in ${v}`, gte: `in ${v} or later`, gt: `after ${v}`, lte: `in ${v} or earlier`, lt: `before ${v}` }[r.op as "eq"])
+      : Array.isArray(v) ? `${n(v[0])} to ${n(v[1])}` : { eq: `exactly ${n(v ?? 0)}`, gte: `at least ${n(v ?? 0)}`, gt: `more than ${n(v ?? 0)}`, lte: `${n(v ?? 0)} or less`, lt: `less than ${n(v ?? 0)}` }[r.op as "eq"];
     return f.phrase ? f.phrase.replace("{v}", say) : `with ${f.label.toLowerCase()} ${say}`;
   }
   const codes = Array.isArray(r.value) ? r.value : [r.value ?? ""];
   let said = codes.map((c) => codeLabel(f, c));
-  if (f.kind === "flag" && !f.phrase) return `with “${f.label}” marked ${said.join(" or ").toLowerCase()}`;
+  if (f.kind === "flag" && !f.phrase) return `with “${f.label}” marked ${either(said).toLowerCase()}`;
   if (f.lower) said = said.map((t) => t.charAt(0).toLowerCase() + t.slice(1));
-  const text = said.length > 4 ? `${said.slice(0, 3).join(", ")} and ${said.length - 3} others` : said.join(" or ");
+  const text = said.length > 4 ? `${said.slice(0, 3).join(", ")} and ${said.length - 3} others` : either(said);
   return f.phrase ? f.phrase.replace("{v}", text) : `with ${f.label.toLowerCase()}: ${text}`;
+}
+/** One rule in the sentence, with the words that join it to what comes before. A household leaves when any one of its members fits an excluded rule, so that reads “with no member”. */
+export function spoken(s: Spec, shelf: Shelf, b: Bucket, i: number, dict: Dict): { lead: string; text: string } {
+  const g = s[shelf], r = g[b][i]!, first = b === "all" ? i === 0 : !g.all.length && (b === "any" || !g.any.length), are = first && shelf === "match" && s.measure === "rate";
+  const member = b === "none" && s.unit === "households" && leaves({ ...none(), none: g.none }).some((x) => dict.get(x.field)?.unit === "person");
+  // After “are” or “not”, “who are employed” is just “employed”, and “who arrived in 2010” is “those who arrived in 2010”.
+  const said = isLeaf(r) ? clause(r, dict) : `(${[...r.all, ...r.any, ...r.none].filter(isLeaf).map((x) => clause(x, dict)).join(", ")})`, text = are || b === "none" ? said.replace(/^who are /, "") : said;
+  const those = (are || b === "none") && !member && text.startsWith("who ") ? "those " : "", no = member ? "with no member " : "not ";
+  const lead = i > 0 ? (b === "all" ? "" : "or ") : b === "none" ? (first && (are || !those) ? no : `but ${no}`) : b === "any" && g.any.length > 1 ? "either " : "";
+  return { lead: lead + those, text };
 }
 /** A first, always valid, value for a newly placed field. */
 export function starter(f: Field): Leaf {
