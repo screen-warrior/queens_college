@@ -52,6 +52,17 @@ export const test = base.extend<{ anon: Page; page: Page }, { server: Server }>(
 });
 export { expect };
 export const write = (url: string) => ({ Origin: url, "X-Demo-Request": "1" });
+/** Publishes the sample update, or these rows, without the page. It names the preview, as an up-to-date window does. */
+export async function publish(p: Page, url: string, rows?: string) {
+  const post = async (step: string, data: unknown, type = "application/json") => {
+    const r = await p.context().request.post(`/api/staff/import/${step}`, { data, headers: { ...write(url), "Content-Type": type } });
+    expect(r.ok(), step).toBe(true);
+    return ((await r.json()) as { batch: { preview: string } }).batch;
+  };
+  const { preview } = await (rows === undefined ? post("sample", {}) : post("upload", rows, "text/csv"));
+  if (rows === undefined) await post("reviewed", { preview, reviewed: true });
+  await post("publish", { preview, confirm: true });
+}
 export const question = (p: Page) => new URL(p.url()).searchParams.get("q");
 export const settled = async (p: Page) => { await expect(p.locator(".results[aria-busy=false]")).toBeVisible(); await expect(p.locator(".headline .big")).toBeVisible(); };
 /** Presses Tab until the control has focus, so a test fails when the keyboard can’t reach it. */

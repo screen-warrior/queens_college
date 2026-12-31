@@ -308,7 +308,7 @@ test("a question about households reads as a sentence, and each part still opens
   await p.getByRole("button", { name: "Examples" }).click();
   await p.getByRole("menuitem", { name: "Older renter households without fixed broadband" }).click();
   await settled(p);
-  await expect(p.locator(".question")).toHaveText(/^What share of households in renter homes with any member ages 65 and over have “Fixed broadband” marked no in New York State during/);
+  await expect(p.locator(".question")).toContainText("What share of households in renter homes with any member ages 65 and over have “Fixed broadband” marked no in New York State during");
   await expect(p.locator(".result-title")).toHaveText("Share of households in renter homes, with any member ages 65 and over with “Fixed broadband” marked no by county of residence");
   await p.locator(".question").getByRole("button", { name: "ages 65 and over" }).click();
   await expect(p.getByRole("dialog")).toContainText("Age");

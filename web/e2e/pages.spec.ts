@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, settled, test, write } from "./base";
+import { expect, publish, settled, test } from "./base";
 
 for (const [width, height] of [[1280, 720], [1366, 768], [1440, 780]] as const)
   test(`the whole first view fits a window of ${width} by ${height}`, async ({ page: p }) => {
@@ -49,7 +49,7 @@ test("a link to a report section stops below the header once, and new figures do
   await lands("trend");
   expect(new URL(p.url()).search).toBe("?start=2018");
   await p.evaluate(() => scrollTo(0, 0));
-  for (const step of ["sample", "reviewed", "publish"]) expect((await p.context().request.post(`/api/staff/import/${step}`, { data: { confirm: true }, headers: write(server.url) })).ok()).toBe(true);
+  await publish(p, server.url);
   await p.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true }))); // as when a person returns to this window
   await expect(p.locator("#summary")).toContainText("2,068,978");
   expect(await p.evaluate(() => scrollY)).toBe(0);
@@ -74,9 +74,8 @@ test("the report fits a 320 pixel screen with its tables open", async ({ page: p
 });
 
 test("the report says when a count started at zero", async ({ page: p, server }) => {
-  const rows = readFileSync(join(import.meta.dirname, "../../fixtures/published-v1.csv"), "utf8").replace(/^(36081,Queens,2020,\d+),\d+/m, "$1,0"), send = p.context().request;
-  expect((await send.post("/api/staff/import/upload", { data: rows, headers: { ...write(server.url), "Content-Type": "text/csv" } })).ok()).toBe(true);
-  expect((await send.post("/api/staff/import/publish", { data: { confirm: true }, headers: write(server.url) })).ok()).toBe(true);
+  const rows = readFileSync(join(import.meta.dirname, "../../fixtures/published-v1.csv"), "utf8").replace(/^(36081,Queens,2020,\d+),\d+/m, "$1,0");
+  await publish(p, server.url, rows);
   await p.goto("/report");
   await expect(p.locator("#spotlight")).toContainText("so it rose by 25.0 percentage points. The count rose from zero to 600,000.");
 });
