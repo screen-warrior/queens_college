@@ -9,7 +9,7 @@ let onLocked: Listener = () => location.reload();
 let onOutage: Listener = () => undefined;
 export function watchAccess(locked: Listener, outage: Listener) { onLocked = locked; onOutage = outage; }
 
-interface Options { method?: string; body?: unknown; raw?: Blob; signal?: AbortSignal; passive?: boolean }
+interface Options { method?: string; body?: unknown; raw?: File; signal?: AbortSignal; passive?: boolean }
 
 async function send(url: string, o: Options = {}): Promise<Response> {
   const headers: Record<string, string> = {};
@@ -17,7 +17,11 @@ async function send(url: string, o: Options = {}): Promise<Response> {
   if (method !== "GET") headers["X-Demo-Request"] = "1";
   if (o.passive) headers["X-Passive"] = "1";
   if (o.body !== undefined) headers["Content-Type"] = "application/json";
-  if (o.raw) headers["Content-Type"] = "text/csv";
+  if (o.raw) {
+    headers["Content-Type"] = "text/csv";
+    // Half of a character pair is allowed in a Windows file name, but can’t be encoded.
+    headers["X-File-Name"] = encodeURIComponent(o.raw.name.replace(/\p{Cs}/gu, ""));
+  }
   let r: Response;
   try {
     r = await fetch(url, { method, headers, signal: o.signal, body: o.raw ?? (o.body === undefined ? undefined : JSON.stringify(o.body)), credentials: "same-origin", cache: "no-store", redirect: "error" });

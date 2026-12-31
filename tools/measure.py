@@ -84,8 +84,9 @@ def main() -> None:
                         raise SystemExit(f"{name}: {r.status_code} {r.text[:300]}")
                 out["queries"][name] = {"median_ms": round(statistics.median(times)), "slowest_ms": round(max(times))}
             s = time.perf_counter()
-            for path, body in (("sample", None), ("reviewed", None), ("publish", {"confirm": True})):
-                r = c.post(f"/api/staff/import/{path}", json=body, headers=WRITE)
+            shown = {"preview": c.post("/api/staff/import/sample", headers=WRITE).json()["batch"]["preview"]}
+            for path, body in (("reviewed", {"reviewed": True}), ("publish", {"confirm": True})):
+                r = c.post(f"/api/staff/import/{path}", json={**shown, **body}, headers=WRITE)
                 assert r.status_code == 200, r.text
             out["import_and_publish_s"] = round(time.perf_counter() - s, 2)
             assert r.json()["release"]["release_no"] == 2

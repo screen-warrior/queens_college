@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 from typing import Annotated, Literal
 
@@ -15,7 +16,7 @@ from ..calibrate import recalibrate
 from ..config import ROOT
 from ..db import connect, reading, release, writing
 from ..fields import BY_KEY
-from ..importer import clean, now, preview, publish, verify
+from ..importer import Refused, clean, file_name, now, preview, preview_name, publish, verify
 from ..query import Compiler, Spec
 from ..search import reindex
 from .archive_api import full_item
@@ -33,7 +34,17 @@ class Strict(BaseModel):
 
 
 def current(db: sqlite3.Connection) -> sqlite3.Row | None:
-    return db.execute("SELECT * FROM import_batch ORDER BY batch_id DESC LIMIT 1").fetchone()
+    """The loaded file. One kept from an earlier version has no preview name to act on, so it counts as not loaded."""
+    return db.execute(
+        "SELECT * FROM import_batch WHERE json_extract(report_json,'$.preview') IS NOT NULL ORDER BY batch_id DESC LIMIT 1"
+    ).fetchone()
+
+
+def compared(db: sqlite3.Connection, r: dict) -> dict:
+    """What the file changes. Once it is live the figures match it, so the comparison saved while publishing is shown."""
+    if saved := r.get("published"):
+        return saved
+    return preview(db, r) if r["ready"] else {"changes": [], "statewide": {}}
 
 
 def batch_view(db: sqlite3.Connection) -> dict:
@@ -49,7 +60,7 @@ def batch_view(db: sqlite3.Connection) -> dict:
     if b:
         r = json.loads(b["report_json"])
         out["batch"] = {
-            "id": b["batch_id"],
+            "preview": r["preview"],
             "source": b["source"],
             "loaded_at": b["loaded_at"],
             "status": b["status"],
@@ -58,7 +69,7 @@ def batch_view(db: sqlite3.Connection) -> dict:
             "valid": r["valid"],
             "ready": r["ready"],
             **{k: r[k] for k in ("repaired", "duplicates", "conflicts", "rejected", "missing")},
-            **preview(db, r),
+            **compared(db, r),
         }
     return out
 
@@ -67,8 +78,9 @@ def stage(request: Request, raw: bytes, source: str) -> dict:
     with writing(cfg(request).db) as db:
         try:
             report = clean(raw, dict(db.execute("SELECT fips,name FROM county").fetchall()))
-        except ValueError as e:
+        except Refused as e:
             raise HTTPException(422, str(e)) from None
+        report["preview"] = preview_name(raw, release(db)["revision"])
         db.execute("DELETE FROM import_batch")
         db.execute(
             "INSERT INTO import_batch(loaded_at,source,raw,report_json,status) VALUES(?,?,?,?,'preview')",
@@ -99,13 +111,25 @@ async def upload(request: Request):
         raw += chunk
         if len(raw) > MAX_UPLOAD:
             raise HTTPException(413, "The file is larger than 1 MB.")
-    return await run_in_threadpool(stage, request, raw, "Uploaded file")
+    # The name comes in a header, percent-encoded, because an address could end up in a log.
+    return await run_in_threadpool(stage, request, raw, file_name(request.headers.get("x-file-name", "")))
 
 
-def need_batch(db: sqlite3.Connection) -> sqlite3.Row:
+def need_batch(db: sqlite3.Connection, shown: str | None = None) -> sqlite3.Row:
+    """The one current preview. A window that shows another one may not act on this one."""
     b = current(db)
     if not b:
-        raise HTTPException(409, "Load an update first.")
+        raise HTTPException(
+            409,
+            "Load an update first."
+            if shown is None
+            else "This preview is gone. Another window discarded it or reset the demo. Load the update again.",
+        )
+    if shown not in (None, json.loads(b["report_json"])["preview"]):
+        raise HTTPException(
+            409,
+            "This preview is out of date. Another window loaded a different file or published a release. Check the current preview before you go on.",
+        )
     return b
 
 
@@ -127,6 +151,8 @@ def raw_file(request: Request):
 def quality(request: Request):
     with reading(cfg(request).db) as db:
         r = json.loads(need_batch(db)["report_json"])
+        seen = compared(db, r)
+        live = seen.get("from") or release(db)["release_no"]
         rows: list[list] = [["row", "result", "reason", "field", "original", "proposed", "synthetic"]]
         for kind in ("repaired", "duplicates", "conflicts", "rejected"):
             for e in r[kind]:
@@ -150,19 +176,45 @@ def quality(request: Request):
         rows += [
             ["", "missing", f"No row for {m['county_name']} {m['year']}", "", "", "", "true"] for m in r["missing"]
         ]
+        rows += [
+            [
+                c["row"],
+                "changed",
+                f"{c['county']} {c['year']} differs from release {live}",
+                f"{k}_residents",
+                c["before"][k],
+                c["after"][k],
+                "true",
+            ]
+            for c in seen["changes"]
+            for k in ("total", "aapi")
+            if c["before"][k] != c["after"][k]
+        ]
         return csv_file("quality-log.csv", rows)
 
 
+class Shown(Strict):
+    """Every action names the preview its window shows."""
+
+    preview: str = Field(max_length=64)
+
+
+class Reviewed(Shown):
+    reviewed: bool
+
+
 @router.post("/import/reviewed")
-def reviewed(request: Request):
+def reviewed(request: Request, body: Reviewed):
     with writing(cfg(request).db) as db:
-        db.execute("UPDATE import_batch SET reviewed=1 WHERE batch_id=?", (need_batch(db)["batch_id"],))
+        b = need_batch(db, body.preview)
+        db.execute("UPDATE import_batch SET reviewed=? WHERE batch_id=?", (body.reviewed, b["batch_id"]))
         return batch_view(db)
 
 
 @router.delete("/import")
-def discard(request: Request):
+def discard(request: Request, body: Shown):
     with writing(cfg(request).db) as db:
+        need_batch(db, body.preview)
         db.execute("DELETE FROM import_batch")
         return batch_view(db)
 
@@ -171,18 +223,35 @@ class Confirm(Strict):
     confirm: Literal[True]
 
 
+class ConfirmShown(Shown, Confirm):
+    pass
+
+
 @router.post("/import/publish")
-def publish_import(request: Request, body: Confirm):
+def publish_import(request: Request, body: ConfirmShown):
     with writing(cfg(request).db) as db:
-        b = need_batch(db)
+        b = need_batch(db, body.preview)
         r = json.loads(b["report_json"])
+        if b["status"] == "published":  # a second click, or a second window that shows the same file
+            return {**batch_view(db), "changed": 0}
         if r["rejected"] and not b["reviewed"]:
             raise HTTPException(409, "Review the quarantined rows before publishing.")
         try:
-            done = publish(db, r, f"{b['source']}")
-        except ValueError as e:
+            done = publish(db, r, b["source"])
+        except Refused as e:
             raise HTTPException(409, str(e)) from None
-        db.execute("UPDATE import_batch SET status='published' WHERE batch_id=?", (b["batch_id"],))
+        except Exception:
+            logging.getLogger("uvicorn.error").exception("An update could not be published")
+            raise HTTPException(
+                500,
+                "This update could not be calculated, so nothing was published. Readers still see the live release.",
+            ) from None
+        if done["changed"]:
+            r["published"] = done["compared"]
+            db.execute(
+                "UPDATE import_batch SET status='published',report_json=? WHERE batch_id=?",
+                (json.dumps(r, ensure_ascii=False), b["batch_id"]),
+            )
         return {**batch_view(db), "changed": done["changed"]}
 
 

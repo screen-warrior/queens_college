@@ -40,11 +40,7 @@ class ResultCache:
 
 def safe_cell(v: object) -> object:
     """Stop spreadsheet programs from running text that looks like a formula."""
-    return (
-        "'" + v
-        if isinstance(v, str) and v[:1] in "=+@\t\r" or isinstance(v, str) and v[:1] == "-" and not v[1:2].isdigit()
-        else v
-    )
+    return "'" + v if isinstance(v, str) and v and (v[0] in "=+@\t\r" or v[0] == "-" and not v[1:2].isdigit()) else v
 
 
 def csv_file(name: str, rows: Iterable[Iterable[object]]) -> Response:

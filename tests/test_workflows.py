@@ -6,10 +6,13 @@ import csv
 import io
 import json
 import sqlite3
+from urllib.parse import quote
 
+import pytest
 from conftest import ORIGIN, WRITE
 
 from atlas.config import ROOT
+from atlas.routes.common import safe_cell
 
 STAFF = "/api/staff/import"
 KR = {"match": {"all": [{"field": "birth", "op": "eq", "value": "KR"}]}}
@@ -20,8 +23,26 @@ def post(web, url, body=None, method="POST"):
     return web.request(method, url, json=body, headers=WRITE)
 
 
-def upload(web, text):
-    return web.post(f"{STAFF}/upload", content=text.encode(), headers={**WRITE, "Content-Type": "text/csv"})
+def upload(web, text, name="update.csv"):
+    head = {**WRITE, "Content-Type": "text/csv", "X-File-Name": quote(name)}
+    return web.post(f"{STAFF}/upload", content=text.encode(), headers=head)
+
+
+def shown(web):
+    """The name of the current preview, as a window that is up to date would send it."""
+    return web.get(STAFF).json()["batch"]["preview"]
+
+
+def review(web, on=True):
+    return post(web, f"{STAFF}/reviewed", {"preview": shown(web), "reviewed": on})
+
+
+def confirm(web):
+    return post(web, f"{STAFF}/publish", {"confirm": True, "preview": shown(web)})
+
+
+def quality(web):
+    return list(csv.DictReader(io.StringIO(web.get(f"{STAFF}/quality.csv").text.lstrip("\ufeff"))))
 
 
 def state(web, year=2024):
@@ -30,8 +51,8 @@ def state(web, year=2024):
 
 def publish(web):
     post(web, f"{STAFF}/sample")
-    post(web, f"{STAFF}/reviewed")
-    return post(web, f"{STAFF}/publish", {"confirm": True})
+    review(web)
+    return confirm(web)
 
 
 def test_sample_update_counts_and_preview(web):
@@ -49,18 +70,24 @@ def test_sample_update_counts_and_preview(web):
     assert c["before"]["share"] == 25 and c["after"]["share"] == 25.5 and c["points"] == 0.5
     assert b["statewide"]["2024"]["added"] == 12_000 and b["statewide"]["2022"]["added"] == 0
     assert state(web)["aapi"] == 2_056_978  # still private
-    log = web.get(f"{STAFF}/quality.csv").text
-    assert "quarantined" in log and "duplicate removed" in log
+    log = quality(web)
+    assert {r["result"] for r in log} == {"repaired", "duplicate removed", "quarantined", "changed"}
+    change = {"row": "102", "result": "changed", "reason": "Queens 2024 differs from release 1"}
+    change |= {"field": "aapi_residents", "original": "600000", "proposed": "612000", "synthetic": "true"}
+    assert [r for r in log if r["result"] == "changed"] == [change]
+    assert all(r["field"] == r["proposed"] == "" for r in log if r["result"] == "quarantined")  # blank stays blank
 
 
 def test_publish_reaches_every_view(web, ask):
     before = {y: state(web, y) for y in (2014, 2016, 2018, 2020, 2022)}
     old, kr = ask(measure="count", row="aapi"), ask(**KR, measure="count")
     post(web, f"{STAFF}/sample")
-    assert post(web, f"{STAFF}/publish", {"confirm": True}).status_code == 409  # quarantine not reviewed
-    post(web, f"{STAFF}/reviewed")
-    assert post(web, f"{STAFF}/publish", {"confirm": False}).status_code == 422
-    done = post(web, f"{STAFF}/publish", {"confirm": True}).json()
+    assert confirm(web).status_code == 409  # quarantine not reviewed
+    assert review(web).json()["batch"]["reviewed"]
+    assert not review(web, False).json()["batch"]["reviewed"] and confirm(web).status_code == 409  # taken back
+    review(web)
+    assert post(web, f"{STAFF}/publish", {"confirm": False, "preview": shown(web)}).status_code == 422
+    done = confirm(web).json()
     assert done["changed"] == 1 and done["release"]["release_no"] == 2
     assert state(web)["aapi"] == 2_068_978 and {y: state(web, y) for y in before} == before
     assert "612,000 of 2,400,000" in web.get("/api/atlas/evidence?county=36081").json()["sentence"]
@@ -117,17 +144,99 @@ def base_rows():
     return (ROOT / "fixtures" / "published-v1.csv").read_text(encoding="utf-8").strip().splitlines()
 
 
+def update(**counts):
+    """The published file with new totals and AAPI counts, such as update(Kings_2024=(2_500_000, 360_000))."""
+    rows = [r.split(",") for r in base_rows()]
+    for key, (total, aapi) in counts.items():
+        county, year = key.replace("_", " ").rsplit(" ", 1)
+        (row,) = (r for r in rows if r[1] == county and r[2] == year)
+        row[3:5] = str(total), str(aapi)
+    return "\n".join(",".join(r) for r in rows)
+
+
+def test_a_published_file_keeps_its_comparison(web):
+    fresh = post(web, f"{STAFF}/sample").json()["batch"]
+    assert fresh["status"] == "preview" and "from" not in fresh
+    review(web)
+    name = shown(web)
+    publish_it = lambda: post(web, f"{STAFF}/publish", {"confirm": True, "preview": name})  # noqa: E731
+    first, again = publish_it().json(), publish_it().json()  # the second is a double click or a second window
+    assert (first["changed"], again["changed"]) == (1, 0) and len(again["history"]) == 2
+    for b in (first["batch"], again["batch"], web.get(STAFF).json()["batch"]):
+        assert (b["status"], b["from"], b["to"]) == ("published", 1, 2)
+        assert b["changes"] == fresh["changes"] and b["statewide"] == fresh["statewide"]
+    assert [r["original"] for r in quality(web) if r["result"] == "changed"] == ["600000"]
+    # The same file again has nothing left to change, so it never counts as published.
+    assert post(web, f"{STAFF}/sample").json()["batch"]["changes"] == []
+    review(web)
+    done = confirm(web).json()
+    assert done["changed"] == 0 and done["batch"]["status"] == "preview" and done["release"]["release_no"] == 2
+    upload(web, update(Kings_2024=(2_500_000, 360_000)))
+    b = confirm(web).json()["batch"]
+    assert (b["from"], b["to"]) == (2, 3) and [c["county"] for c in b["changes"]] == ["Kings", "Queens"]
+
+
+def test_a_window_acts_only_on_the_preview_it_shows(web):
+    post(web, f"{STAFF}/sample")
+    review(web)
+    old, before = shown(web), web.get("/api/atlas").json()
+    upload(web, update(Kings_2024=(2_500_000, 360_000), Erie_2024=(970_000, 48_000)))
+    asks = (("publish", {"confirm": True}, "POST"), ("reviewed", {"reviewed": True}, "POST"), ("", {}, "DELETE"))
+    for path, body, method in asks:
+        url = f"{STAFF}/{path}".rstrip("/")
+        r = post(web, url, {**body, "preview": old}, method)
+        assert r.status_code == 409 and "out of date" in r.json()["error"]
+        assert post(web, url, body or None, method).status_code == 422  # and it has to say which one
+    now = web.get(STAFF).json()["batch"]
+    assert now["preview"] != old and not now["reviewed"] and web.get("/api/atlas").json() == before
+    assert confirm(web).json()["changed"] == 2
+    post(web, "/api/staff/reset", {"confirm": True})
+    r = post(web, f"{STAFF}/publish", {"confirm": True, "preview": old})
+    assert r.status_code == 409 and "gone" in r.json()["error"]
+    assert post(web, f"{STAFF}/sample").json()["batch"]["preview"] != old  # same bytes beside newer figures
+    assert post(web, STAFF, {"preview": shown(web)}, "DELETE").json()["batch"] is None
+
+
+def test_a_file_loaded_by_an_earlier_version_counts_as_not_loaded(web, tmp_path):
+    post(web, f"{STAFF}/sample")
+    db = sqlite3.connect(tmp_path / "atlas.sqlite")
+    db.execute("UPDATE import_batch SET report_json=json_remove(report_json,'$.preview','$.rows[0].row')")
+    db.commit()
+    db.close()
+    assert web.get(STAFF).json()["batch"] is None
+    assert web.get(f"{STAFF}/quality.csv").status_code == 409 and web.get(f"{STAFF}/raw.csv").status_code == 200
+    assert post(web, f"{STAFF}/sample").json()["batch"]["preview"]
+
+
+def test_every_change_is_listed(web):
+    rows = [r.split(",") for r in base_rows()]
+    for r in rows[1:61]:
+        r[4] = str(int(r[4]) + 10)
+    rows[1][3] = "400000"
+    b = upload(web, "\n".join([HEAD, *(",".join(r) for r in reversed(rows[1:]))])).json()["batch"]
+    assert len(b["changes"]) == 60
+    assert [(c["county"], c["year"]) for c in b["changes"][:4]] == [
+        ("Albany", 2020),
+        ("Albany", 2022),
+        ("Albany", 2024),
+        ("Allegany", 2020),
+    ]
+    log = [r for r in quality(web) if r["result"] == "changed"]
+    assert len(log) == 61 and [(r["row"], r["field"], r["proposed"]) for r in log[:2]] == [
+        ("187", "total_residents", "400000"),
+        ("187", "aapi_residents", "23972"),
+    ]
+
+
 def test_uploads_with_problems_cannot_publish(web):
     rows = base_rows()
     clash = rows[1].rsplit(",", 2)
     b = upload(web, "\n".join([*rows, f"{clash[0]},1,true"])).json()["batch"]
-    assert (
-        len(b["conflicts"]) == 1
-        and not b["ready"]
-        and post(web, f"{STAFF}/publish", {"confirm": True}).status_code == 409
-    )
-    b = upload(web, "\n".join(rows[:-1])).json()["batch"]
+    assert len(b["conflicts"]) == 1 and not b["ready"] and confirm(web).status_code == 409
+    b = upload(web, update(Queens_2024=(2_400_000, 612_000)).rsplit("\n", 1)[0]).json()["batch"]
     assert len(b["missing"]) == 1 and not b["ready"]
+    # Part of a file can't be compared, on the page or in the log.
+    assert (b["changes"], b["statewide"]) == ([], {}) and {r["result"] for r in quality(web)} == {"missing"}
     b = upload(
         web,
         "\n".join(
@@ -145,7 +254,16 @@ def test_uploads_with_problems_cannot_publish(web):
     assert len(b["rejected"]) == 6 and b["ready"]
     same = "\n".join(rows)
     upload(web, same)
-    assert post(web, f"{STAFF}/publish", {"confirm": True}).json()["changed"] == 0
+    assert confirm(web).json()["changed"] == 0
+
+
+def test_empty_rows_are_skipped(web):
+    rows = base_rows()
+    b = upload(web, "\n".join([*rows[:3], "", ",,,,,", *rows[3:], ",,1,,,", '" ", ,,,,', "   ", "", "", ""])).json()[
+        "batch"
+    ]
+    assert (b["incoming"], b["valid"], b["ready"]) == (187, 186, True)
+    assert [(r["row"], r["reason"]) for r in b["rejected"]] == [(190, "total_residents is blank")]  # its real place
 
 
 def test_bad_files_are_refused(web):
@@ -159,6 +277,86 @@ def test_bad_files_are_refused(web):
         == 413
     )
     assert web.post(f"{STAFF}/upload", content=b"x", headers={**WRITE, "Content-Type": "image/png"}).status_code == 415
+
+
+def test_unrealistic_numbers_are_refused_before_publishing(web):
+    limit = "total_residents must be from 1 to 20,000,000"
+    for total, aapi, reason in (
+        (0, 0, limit),
+        (20_000_001, 5, limit),
+        ("24" + "0" * 23, 600_000, limit),
+        ("1" * 5000, 600_000, limit),
+        (2_400_000, "1" * 5000, "aapi_residents is larger than total_residents"),
+    ):
+        r = upload(web, update(Queens_2024=(total, aapi)))
+        b = r.json()["batch"]
+        assert [x["reason"] for x in b["rejected"]] == [reason]
+        assert [(m["county_name"], m["year"]) for m in b["missing"]] == [("Queens", 2024)] and not b["ready"]
+    late = upload(web, "\n".join([*base_rows(), f"36081,Queens,{'2' * 5000},10,1,true"])).json()["batch"]
+    assert "outside this update" in late["rejected"][0]["reason"]
+
+
+def test_the_smallest_and_largest_totals_can_be_published(web, ask):
+    """Anything the preview accepts has to publish. The same test also passes on the full data."""
+    most = 20_000_000
+    counts = [(1, 0), (1, 1), (most, 0), (most, 1), (most, most)]
+    rows = [r.split(",") for r in base_rows()[1:]]
+    sent = {(r[0], int(r[2])): counts[i % 5] for i, r in enumerate(rows)}
+    lines = [",".join([*r[:3], *map(str, sent[r[0], int(r[2])]), "true"]) for r in rows]
+    before = web.get("/api/atlas").json()["counties"]
+    assert upload(web, "\n".join([HEAD, *lines])).json()["batch"]["ready"]
+    assert confirm(web).json()["changed"] == 186
+    live = web.get("/api/atlas").json()["counties"]
+    assert {(c["fips"], s["year"]): (s["total"], s["aapi"]) for c in live for s in c["series"][3:]} == sent
+    for year in (2020, 2024):  # and every weight has followed
+        people = {r["g0"]: r["value"] for r in ask(year=year, measure="count", row="county")["rows"]}
+        assert people == {f: total for (f, y), (total, _) in sent.items() if y == year}
+        ask(year=year, unit="households", measure="rate", row="county")
+    assert web.get("/api/report").status_code == 200
+    assert post(web, "/api/staff/reset", {"confirm": True}).status_code == 200
+    assert web.get("/api/atlas").json()["counties"] == before
+
+
+@pytest.mark.parametrize("error", [OverflowError("too large"), ValueError("shapes (3,) and (4,)")])
+def test_a_failed_calculation_changes_nothing(web, monkeypatch, error):
+    def fail(*_):
+        raise error
+
+    before = web.get("/api/atlas").json()
+    monkeypatch.setattr("atlas.importer.recalibrate", fail)
+    r = publish(web)
+    assert r.status_code == 500 and "nothing was published" in r.json()["error"] and str(error) not in r.text
+    assert web.get("/api/atlas").json() == before and web.get(STAFF).json()["batch"]["status"] == "preview"
+    monkeypatch.undo()
+    assert confirm(web).json()["changed"] == 1
+
+
+@pytest.mark.parametrize(
+    ("sent", "kept"),
+    [
+        ("Kings 2024.csv", "Kings 2024.csv"),
+        ("जनगणना ২০২৪ 人口.csv", "जनगणना ২০২৪ 人口.csv"),
+        ("C:\\fakepath\\one.csv", "one.csv"),
+        ("../../two.csv", "two.csv"),
+        ("three\r\n\x00\u202e.csv", "three .csv"),
+        ("n" * 300 + ".csv", "n" * 80),
+        ("folder/", "Uploaded file"),
+        ("", "Uploaded file"),
+    ],
+)
+def test_file_names_are_kept_and_cleaned(web, sent, kept):
+    assert upload(web, update(Queens_2024=(2_400_000, 612_000)), sent).json()["batch"]["source"] == kept
+    done = confirm(web).json()
+    assert done["batch"]["source"] == done["history"][0]["note"] == kept
+    assert upload(web, "a,b\n1,2", "wrong.csv").status_code == 422
+    assert web.get(STAFF).json()["batch"] == done["batch"]  # a refused file leaves the last one alone
+
+
+def test_formulas_are_disarmed_and_blank_cells_stay_blank():
+    risky = ["=1+1", "+1", "@x", "\tx", "\rx", "-x", "-"]
+    assert [safe_cell(v) for v in risky] == ["'" + v for v in risky]
+    for v in ("", "-5", "Queens", 0, None):
+        assert safe_cell(v) == v
 
 
 def ids(web, q, **kw):
