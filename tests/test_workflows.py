@@ -10,37 +10,19 @@ import unicodedata
 from urllib.parse import quote
 
 import pytest
-from conftest import ORIGIN, WRITE
+from conftest import ORIGIN, STAFF, WRITE, confirm, post, publish, review, shown
 
 from atlas.config import ROOT
 from atlas.routes.atlas_api import moved
 from atlas.routes.common import safe_cell
 
-STAFF = "/api/staff/import"
 KR = {"match": {"all": [{"field": "birth", "op": "eq", "value": "KR"}]}}
 HEAD = "county_fips,county_name,year,total_residents,aapi_residents,synthetic"
-
-
-def post(web, url, body=None, method="POST"):
-    return web.request(method, url, json=body, headers=WRITE)
 
 
 def upload(web, text, name="update.csv"):
     head = {**WRITE, "Content-Type": "text/csv", "X-File-Name": quote(name)}
     return web.post(f"{STAFF}/upload", content=text.encode(), headers=head)
-
-
-def shown(web):
-    """The name of the current preview, as a window that is up to date would send it."""
-    return web.get(STAFF).json()["batch"]["preview"]
-
-
-def review(web, on=True):
-    return post(web, f"{STAFF}/reviewed", {"preview": shown(web), "reviewed": on})
-
-
-def confirm(web):
-    return post(web, f"{STAFF}/publish", {"confirm": True, "preview": shown(web)})
 
 
 def quality(web):
@@ -49,12 +31,6 @@ def quality(web):
 
 def state(web, year=2024):
     return next(s for s in web.get("/api/atlas").json()["state"] if s["year"] == year)
-
-
-def publish(web):
-    post(web, f"{STAFF}/sample")
-    review(web)
-    return confirm(web)
 
 
 def test_sample_update_counts_and_preview(web):
@@ -735,7 +711,7 @@ def test_report_words_follow_the_change(web):
         if r[2] in ("2020", "2022"):
             r[3:5] = first[r[0]]
     upload(web, "\n".join(map(",".join, rows)))
-    assert post(web, f"{STAFF}/publish", {"confirm": True}).status_code == 200
+    assert confirm(web).status_code == 200
     fall, same, rise = (web.get(f"/api/report?start={y}&end={y + 2}").json() for y in (2018, 2020, 2022))
     # 1,871,960 in 2018 and 1,935,182 - 528,000 in 2020.
     assert "fell by 2.3 percentage points from 2018, and the count fell by 464,778." in fall["summary"][1]
@@ -747,6 +723,18 @@ def test_report_words_follow_the_change(web):
         "fell by less than 0.1 points",
         "rose by 0.1 points",
     ]
+
+
+def test_the_report_stands_when_nobody_is_in_the_group(web):
+    rows = [r.split(",") for r in base_rows()]
+    for r in rows[1:]:
+        if r[2] == "2024":
+            r[4] = "0"
+    upload(web, "\n".join(map(",".join, rows)))
+    assert confirm(web).status_code == 200
+    r = web.get("/api/report?start=2020&end=2024")
+    assert r.status_code == 200 and r.json()["summary"][2:] == ["No county has anyone in the group."]
+    assert "0 of New York’s" in r.json()["summary"][0] and r.json()["spotlight"]["s1"] == 0
 
 
 def test_nothing_private_is_logged_or_echoed(web, caplog):

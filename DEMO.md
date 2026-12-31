@@ -5,15 +5,15 @@
 ### 0:00 One question (1 min 30 s)
 1. Choose **Build an analysis**. Read the sentence aloud: *Where do people born in South Korea, ages 20 through 25, live in New York State during 2024?* The answer is 36,019 people, 27.1% of them in Queens.
 2. Click the **Queens** bar. "It highlights first. The figures don't change until I ask." Choose **Clear**.
-3. Open the **Age** rule, then **Ages as a table**, **Only 23**, **Apply**. Now 6,188 people. Choose **Undo**.
+3. In the sentence, choose *ages 20 through 25*, then **Ages as a table**, **Only 23**, **Apply**. Now 6,188 people. Choose **Undo**.
 4. Choose **Earnings within this group**. 25.7% earn $50,000 or more. Point to **How calculated**: 8,912 of 34,627 people with a known answer, with 1,392 unknown left out and shown.
 
-*To show building from nothing, choose Start empty and drag Birthplace into "Count those who". Allow 40 more seconds.*
+*To show building from nothing, choose Start empty and drag Birthplace into "Count those who". On a small screen, choose "Build the question" first. Allow 40 more seconds.*
 
 ### 1:30 One place (1 min 15 s)
 1. Open **Explore**. Choose **Queens**, then compare with **Kings**: 25.0% and 14.0%, 11.0 points apart.
-2. Choose the **Zoom to selection** pin, then **Clusters**, **Heatmap** and **Counties**. The camera stays where it is.
-3. Press **Play** for one or two steps, then **Pause**.
+2. Choose the pin, **Zoom to selection**, to bring them closer. Then try **Clusters**, **Heatmap** and **Counties**. The map stays where it is.
+3. Press **Replay** for one or two steps, then **Pause**.
 4. Open the **Layers** tab and tick **Community organizations**. "A service layer never changes a population figure." Select a square to open a site.
 
 Leave this tab open.

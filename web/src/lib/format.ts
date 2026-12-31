@@ -27,7 +27,7 @@ export function amount(f: Pick<Field, "fmt">, n: number): string {
   if (f.fmt === "usd") return money(n);
   if (f.fmt === "pct") return `${whole.format(n)}%`;
   if (f.fmt === "year") return String(n);
-  return f.fmt === "decimal" ? n.toFixed(1) : whole.format(n);
+  return f.fmt === "decimal" && n % 1 ? n.toFixed(1) : whole.format(n);
 }
 export function reading(measure: Measure, n: number | null, metric?: Field | null): string {
   if (n == null) return "–";

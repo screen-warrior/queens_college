@@ -10,7 +10,7 @@ test("the presentation in DEMO.md works from start to finish", async ({ page: p 
     await p.locator(".view-chart").getByRole("button", { name: /^Queens/ }).click();
     await expect(p.locator(".lens")).toContainText("The figures haven’t changed");
     await p.locator(".lens").getByRole("button", { name: "Clear", exact: true }).click();
-    await p.locator('[data-chip="age"] .chip-main').click();
+    await p.locator(".question").getByRole("button", { name: "ages 20 through 25" }).click();
     await p.getByRole("dialog").getByText("Ages as a table").click();
     await p.getByRole("button", { name: "Only 23" }).click();
     await p.getByRole("dialog").getByRole("button", { name: "Apply" }).click();
@@ -29,6 +29,8 @@ test("the presentation in DEMO.md works from start to finish", async ({ page: p 
     await expect(p.locator(".evidence")).toContainText("11.0 percentage points above Kings County");
     await p.getByRole("button", { name: "Zoom to selection" }).click();
     for (const n of ["Clusters", "Heatmap", "Counties"]) await p.getByRole("button", { name: n, exact: true }).click();
+    await p.getByRole("button", { name: "Replay" }).click();
+    await p.getByRole("button", { name: "Pause" }).click();
     await p.getByRole("button", { name: /^Layers/ }).click();
     await p.getByLabel("Community organizations").click();
     await expect(p.locator(".overlay-key")).toContainText("Community organizations");

@@ -138,6 +138,7 @@ class Field:
     acs: str = ""
     sensitive: bool = False
     phrase: str = ""  # sentence template with {v}
+    home: str = ""  # the same, when households are counted
     groupable: bool = True
 
     @property
@@ -334,6 +335,7 @@ def _build() -> tuple[Field, ...]:
         "Whether the household owns or rents its home.",
         codes=(("rent", "Renter"), ("own", "Owner")),
         phrase="in {v} households",
+        home="in {v} homes",
         acs="TEN",
     )
     add(
@@ -562,6 +564,7 @@ def _build() -> tuple[Field, ...]:
         lo=1,
         hi=8,
         phrase="in households of {v}",
+        home="of {v}",
     )
     add(
         "multigenerational",
@@ -601,6 +604,7 @@ def _build() -> tuple[Field, ...]:
         hi=101,
         fmt="pct",
         phrase="in households spending {v} of income on rent",
+        home="spending {v} of income on rent",
     )
     add(
         "home_internet",
@@ -637,6 +641,7 @@ def _build() -> tuple[Field, ...]:
         lo=0,
         hi=6,
         phrase="in households with {v} vehicles",
+        home="with {v} vehicles",
     )
 
     # Next forty
@@ -1179,6 +1184,7 @@ def public_dictionary() -> list[dict]:
             "metric": f.is_metric,
             "sensitive": f.sensitive,
             "phrase": f.phrase,
+            "home": f.home or f.phrase,
             "lower": f.key in SPOKEN_LOWER,
             "stage": f.stage,
             "acs": f.acs,

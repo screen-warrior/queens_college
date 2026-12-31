@@ -2,18 +2,19 @@ import { describe, expect, it } from "vitest";
 import { fileName } from "./chartImage";
 import { breaksFor, colorOf, rampFor } from "./scale";
 import { pct } from "./format";
-import { add, askAs, askedAs, at, blank, chip, clause, complete, decode, encode, move, narrow, problem, removeAt, spoken, unitProblems, whyNot, type Dict } from "./spec";
-import type { Field, Leaf } from "./types";
+import { add, aloud, askAs, askedAs, at, blank, chip, clause, complete, decode, encode, move, narrow, none, problem, removeAt, rules, unitProblems, whyNot, type Dict } from "./spec";
+import type { Field, Leaf, Spec } from "./types";
 
-const field = (key: string, o: Partial<Field> = {}): Field => ({ key, label: key, unit: "person", group: "", kind: "category", help: "", codes: [], coverage: "", lo: 0, hi: 100, step: 1, fmt: "int", ops: [], groupable: true, metric: false, sensitive: false, phrase: "", lower: false, stage: 0, acs: "", source: "", ...o });
+const field = (key: string, o: Partial<Field> = {}): Field => ({ key, label: key, unit: "person", group: "", kind: "category", help: "", codes: [], coverage: "", lo: 0, hi: 100, step: 1, fmt: "int", ops: [], groupable: true, metric: false, sensitive: false, phrase: "", home: "", lower: false, stage: 0, acs: "", source: "", ...o });
 const dict: Dict = new Map([
   field("birth", { label: "Birthplace", phrase: "born in {v}", codes: [{ code: "KR", label: "South Korea" }] }),
   field("age", { label: "Age", kind: "number", metric: true }), field("earnings", { label: "Annual earnings", kind: "number", fmt: "usd", metric: true, groupable: false, phrase: "earning {v}" }),
-  field("tenure", { label: "Owns or rents", unit: "household" }), field("arrival", { label: "Year of arrival", kind: "number", fmt: "year", phrase: "who arrived {v}" }),
+  field("tenure", { label: "Owns or rents", unit: "household", phrase: "in {v} households", home: "in {v} homes", lower: true, codes: [{ code: "rent", label: "Renter" }] }), field("arrival", { label: "Year of arrival", kind: "number", fmt: "year", phrase: "who arrived {v}" }),
   field("job", { label: "Employment", phrase: "who are {v}", lower: true, codes: [{ code: "yes", label: "Employed" }] }), field("english", { label: "English", phrase: "speaking English: {v}", lower: true, codes: ["Well", "Not well", "Not at all"].map((label) => ({ code: label, label })) }),
   field("school", { label: "School", codes: ["Public school or college", "Private school or college", "Not enrolled"].map((label) => ({ code: label, label })) }),
 ].map((f) => [f.key, f]));
-const KR: Leaf = { field: "birth", op: "eq", value: "KR" }, YOUNG: Leaf = { field: "age", op: "between", value: [20, 25] };
+const KR: Leaf = { field: "birth", op: "eq", value: "KR" }, YOUNG: Leaf = { field: "age", op: "between", value: [20, 25] }, RENTS: Leaf = { field: "tenure", op: "eq", value: "rent" };
+const words = (s: Spec) => aloud(s, "match", dict).map((x) => x.lead + x.text).join(" ");
 
 describe("links", () => {
   it("round-trips a full question", () => {
@@ -80,19 +81,33 @@ describe("words and scales", () => {
   });
   it("says what is left out, for people and for households", () => {
     const PAY: Leaf = { field: "earnings", op: "gte", value: 50000 }, JOB: Leaf = { field: "job", op: "eq", value: "yes" };
-    const s = add(blank(), "match", PAY, "none"), words = (q: typeof s, i = 0) => { const { lead, text } = spoken(q, "match", "none", i, dict); return lead + text; };
+    const s = add(blank(), "match", PAY, "none");
     expect(words(s)).toBe("not earning at least $50,000");
-    expect(words(add(add(s, "match", KR), "match", JOB, "none"))).toBe("but not earning at least $50,000");
-    expect(words(add(s, "match", JOB, "none"), 1)).toBe("or employed");
+    expect(words(add(add(s, "match", KR), "match", JOB, "none"))).toBe("born in South Korea but not earning at least $50,000 or employed");
     const late = add(blank(), "match", { field: "arrival", op: "gte", value: 2010 }, "none");
-    expect([words({ ...late, measure: "rate" }), words(late), words({ ...late, unit: "households" })]).toEqual(["not those who arrived in 2010 or later", "but not those who arrived in 2010 or later", "with no member who arrived in 2010 or later"]);
+    expect([words({ ...late, measure: "rate" }), words(late), words({ ...late, unit: "households" })]).toEqual(["are not those who arrived in 2010 or later", "but not those who arrived in 2010 or later", "with no member who arrived in 2010 or later"]);
     // Leaving out high earners leaves out every household that holds one.
     expect(words({ ...s, unit: "households" })).toBe("with no member earning at least $50,000");
-    expect(words({ ...s, unit: "households", match: { ...s.match, none: [{ field: "tenure", op: "eq", value: "rent" }, PAY] } })).toBe("with no member with owns or rents: rent");
+    expect(words({ ...s, unit: "households", match: { ...s.match, none: [PAY, RENTS] } })).toBe("not in renter homes but with no member earning at least $50,000");
     // “What share of people are employed”, but “where do people who are employed live”.
     const job = add(blank(), "match", JOB);
-    expect(spoken({ ...job, measure: "rate" }, "match", "all", 0, dict).text).toBe("employed");
-    expect(spoken({ ...job, measure: "distribution" }, "match", "all", 0, dict).text).toBe("who are employed");
+    expect([words({ ...job, measure: "rate" }), words(job)]).toEqual(["are employed", "who are employed"]);
+  });
+  it("says a household’s own rules before the rules about a member", () => {
+    const home = (all: Leaf[], o: Partial<Spec> = {}) => words({ ...blank(), unit: "households", match: { ...none(), all }, ...o });
+    expect(home([KR, RENTS, YOUNG])).toBe("in renter homes with any member born in South Korea ages 20 through 25");
+    expect(home([KR, RENTS], { measure: "rate" })).toBe("are in renter homes with any member born in South Korea");
+    expect(home([KR], { measure: "rate" })).toBe("have any member born in South Korea");
+    expect(home([KR], { measure: "rate", member: "all" })).toBe("are those where every applicable member is born in South Korea");
+    expect(words({ ...blank(), match: { ...none(), all: [RENTS] } })).toBe("in renter households");
+    // The rules keep their own places, so choosing one in the sentence opens that one.
+    expect(aloud({ ...blank(), unit: "households", match: { ...none(), all: [KR, RENTS] } }, "match", dict).map((x) => x.path)).toEqual([["match", "all", 1], ["match", "all", 0]]);
+  });
+  it("lists rules without losing what is left out", () => {
+    const s = { ...blank(), base: { ...none(), all: [KR, YOUNG] }, match: { ...none(), none: [{ field: "earnings", op: "gte", value: 50000 } as Leaf] } };
+    expect(rules(s, dict)).toBe("Start with Birthplace: South Korea; Age: 20–25. Count all except Annual earnings: $50,000 or more");
+    expect(rules({ ...blank(), match: { all: [RENTS], any: [KR, YOUNG], none: [{ ...none(), all: [KR], none: [YOUNG] }] } }, dict)).toBe("Count Owns or rents: Renter; at least one of Birthplace: South Korea or Age: 20–25; excluding (Birthplace: South Korea; excluding Age: 20–25)");
+    expect([rules(blank(), dict), rules({ ...blank(), unit: "households" }, dict)]).toEqual(["Everyone", "Every household"]);
   });
   it("ends a picture’s file name after a whole word", () => {
     expect(fileName("Where people born in South Korea, ages 20 through 25 live")).toBe("synthetic-where-people-born-in-south-korea-ages-20-through-25-live");

@@ -288,3 +288,28 @@ test("a cross-tab by age shows only the ages in the question, and its total agre
   await expect(p.locator(".cross thead th")).toHaveText(["County of residence", "20", "21", "22", "23", "24", "25", "All"]);
   await expect(p.locator(".cross tfoot td").last()).toHaveText(await p.locator(".headline .big").innerText());
 });
+
+test("what a question leaves out is said beside the figure, in the saved list and with the records", async ({ page: p }) => {
+  const spec = { unit: "people", row: "county", measure: "count", match: { none: [PAY] } }, said = "Count all except Annual earnings: $50,000 or more";
+  await p.goto(link(spec));
+  await settled(p);
+  // Children were never asked about earnings, so they are neither counted nor hidden.
+  await expect(p.locator(".headline")).toContainText(/[\d,]+ unknown are left out\. The question doesn’t apply to [\d,]+\./);
+  const saved = await p.request.post("/api/analyses", { data: { name: "Below 50,000", spec: { v: 1, ...spec } }, headers: write(new URL(p.url()).origin) });
+  expect(saved.ok()).toBe(true);
+  await p.goto("/analyze/saved");
+  await expect(p.locator(".saved li", { hasText: "Below 50,000" })).toContainText(`2024, people, weighted count. ${said}.`);
+  await p.goto(`/staff/inspect?q=${encodeURIComponent(JSON.stringify({ v: 1, ...spec }))}`);
+  await expect(p.getByText(`2024. ${said}.`)).toBeVisible();
+});
+
+test("a question about households reads as a sentence, and each part still opens its own rule", async ({ page: p }) => {
+  await p.goto("/analyze");
+  await p.getByRole("button", { name: "Examples" }).click();
+  await p.getByRole("menuitem", { name: "Older renter households without fixed broadband" }).click();
+  await settled(p);
+  await expect(p.locator(".question")).toHaveText(/^What share of households in renter homes with any member ages 65 and over have “Fixed broadband” marked no in New York State during/);
+  await expect(p.locator(".result-title")).toHaveText("Share of households in renter homes, with any member ages 65 and over with “Fixed broadband” marked no by county of residence");
+  await p.locator(".question").getByRole("button", { name: "ages 65 and over" }).click();
+  await expect(p.getByRole("dialog")).toContainText("Age");
+});

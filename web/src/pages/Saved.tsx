@@ -9,15 +9,11 @@ import { ask, client, get, message, useDictionary, useTitle } from "../lib/data"
 import { day, num, pct, reading, signed } from "../lib/format";
 import type { Counties } from "../lib/geo";
 import { breaksFor } from "../lib/scale";
-import { analyzeLink, chip, complete, leaves, type Dict } from "../lib/spec";
-import type { Answer, Saved, Spec } from "../lib/types";
+import { analyzeLink, complete, rules } from "../lib/spec";
+import type { Answer, Saved } from "../lib/types";
 
 const useSaved = () => useQuery(get<{ analyses: Saved[]; release: { release_no: number } }>("/api/analyses"));
 const MEASURES = { distribution: "Distribution", rate: "Within-group rate", count: "Weighted count", median: "Weighted median" };
-function rules(s: Spec, dict: Dict): string {
-  const say2 = (g: Spec["base"]) => leaves(g).map((r) => { const c = chip(r, dict); return `${c.name}: ${c.value}`; }).join("; ");
-  return [say2(s.base) && `Start with ${say2(s.base)}`, say2(s.match) && `Count ${say2(s.match)}`].filter(Boolean).join(". ") || "Everyone";
-}
 
 export function SavedList() {
   useTitle("Saved analyses");

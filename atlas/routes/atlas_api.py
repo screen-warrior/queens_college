@@ -238,14 +238,19 @@ def report(request: Request, start: Year = "2020", end: Year = "2024", spotlight
         summary = [
             f"In the {b} sample, {s1['aapi']:,} of New York’s {s1['total']:,} residents are in the AAPI group. That is {s1['share']:.1f}% of the state.",
             f"The share {moved(points, ' percentage points')} {'from' if points else 'as in'} {a}, and the count {moved(s1['aapi'] - s0['aapi'])}. The share went up in {up} of 62 counties.",
-            f"{top['name']} County has the highest share, at {top['s1']:.1f}%. "
-            + (
-                f"{most['name']} County added the most people, {most['added']:,}."
-                if most["added"] > 0
-                else "No county added people."
-            ),
-            f"Five counties ({', '.join(r['name'] for r in five[:-1])} and {five[-1]['name']}) hold {100 * sum(r['a1'] for r in five) / s1['aapi']:.0f}% of the statewide group.",
         ]
+        if s1["aapi"]:
+            summary += [
+                f"{top['name']} County has the highest share, at {top['s1']:.1f}%. "
+                + (
+                    f"{most['name']} County added the most people, {most['added']:,}."
+                    if most["added"] > 0
+                    else "No county added people."
+                ),
+                f"Five counties ({', '.join(r['name'] for r in five[:-1])} and {five[-1]['name']}) hold {100 * sum(r['a1'] for r in five) / s1['aapi']:.0f}% of the statewide group.",
+            ]
+        else:
+            summary.append("No county has anyone in the group.")
         ex = [
             dict(r)
             for r in db.execute(

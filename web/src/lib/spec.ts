@@ -179,10 +179,11 @@ export function chip(r: Leaf, dict: Dict): { name: string; value: string } {
   const said = codes.map((c) => codeLabel(f, c));
   return { name: f.label, value: said.length > 3 ? `${said.slice(0, 2).join(", ")} + ${said.length - 2} more` : either(said) };
 }
-/** The same rule inside a sentence, such as “born in South Korea”. */
-export function clause(r: Leaf, dict: Dict): string {
+/** The same rule inside a sentence, such as “born in South Korea”. `home`: a household is counted, so “in households of 4” is just “of 4”. */
+export function clause(r: Leaf, dict: Dict, home = false): string {
   const f = dict.get(r.field);
   if (!f) return r.field;
+  const phrase = home ? f.home : f.phrase;
   if (r.op === "known" || r.op === "missing") return `with ${f.label.toLowerCase()} ${r.op === "known" ? "recorded" : "unknown"}`;
   if (f.kind === "number") {
     const v = r.value;
@@ -193,24 +194,72 @@ export function clause(r: Leaf, dict: Dict): string {
     }
     const say = f.fmt === "year" ? (Array.isArray(v) ? `from ${v[0]} to ${v[1]}` : { eq: `in ${v}`, gte: `in ${v} or later`, gt: `after ${v}`, lte: `in ${v} or earlier`, lt: `before ${v}` }[r.op as "eq"])
       : Array.isArray(v) ? `${n(v[0])} to ${n(v[1])}` : { eq: `exactly ${n(v ?? 0)}`, gte: `at least ${n(v ?? 0)}`, gt: `more than ${n(v ?? 0)}`, lte: `${n(v ?? 0)} or less`, lt: `less than ${n(v ?? 0)}` }[r.op as "eq"];
-    return f.phrase ? f.phrase.replace("{v}", say) : `with ${f.label.toLowerCase()} ${say}`;
+    return phrase ? phrase.replace("{v}", say) : `with ${f.label.toLowerCase()} ${say}`;
   }
   const codes = Array.isArray(r.value) ? r.value : [r.value ?? ""];
   let said = codes.map((c) => codeLabel(f, c));
-  if (f.kind === "flag" && !f.phrase) return `with “${f.label}” marked ${either(said).toLowerCase()}`;
+  if (f.kind === "flag" && !phrase) return `with “${f.label}” marked ${either(said).toLowerCase()}`;
   if (f.lower) said = said.map((t) => t.charAt(0).toLowerCase() + t.slice(1));
   const text = said.length > 4 ? `${said.slice(0, 3).join(", ")} and ${said.length - 3} others` : either(said);
-  return f.phrase ? f.phrase.replace("{v}", text) : `with ${f.label.toLowerCase()}: ${text}`;
+  return phrase ? phrase.replace("{v}", text) : `with ${f.label.toLowerCase()}: ${text}`;
 }
-/** One rule in the sentence, with the words that join it to what comes before. A household leaves when any one of its members fits an excluded rule, so that reads “with no member”. */
-export function spoken(s: Spec, shelf: Shelf, b: Bucket, i: number, dict: Dict): { lead: string; text: string } {
-  const g = s[shelf], r = g[b][i]!, first = b === "all" ? i === 0 : !g.all.length && (b === "any" || !g.any.length), are = first && shelf === "match" && s.measure === "rate";
-  const member = b === "none" && s.unit === "households" && leaves({ ...none(), none: g.none }).some((x) => dict.get(x.field)?.unit === "person");
-  // After “are” or “not”, “who are employed” is just “employed”, and “who arrived in 2010” is “those who arrived in 2010”.
-  const said = isLeaf(r) ? clause(r, dict) : `(${[...r.all, ...r.any, ...r.none].filter(isLeaf).map((x) => clause(x, dict)).join(", ")})`, text = are || b === "none" ? said.replace(/^who are /, "") : said;
-  const those = (are || b === "none") && !member && text.startsWith("who ") ? "those " : "", no = member ? "with no member " : "not ";
-  const lead = i > 0 ? (b === "all" ? "" : "or ") : b === "none" ? (first && (are || !those) ? no : `but ${no}`) : b === "any" && g.any.length > 1 ? "either " : "";
-  return { lead: lead + those, text };
+const MEMBER: Record<Spec["member"], string> = { any: "with any member ", all: "where every applicable member is ", reference: "whose reference person is " };
+/** A group inside a group. The server uses the same words. `bare`: “who are employed” is just “employed”. */
+function sayGroup(g: Group, dict: Dict, home: boolean, bare: boolean): string {
+  const one = (r: Rule) => (isLeaf(r) ? clause(r, dict, home).replace(bare ? /^who are / : /^$/, "") : `(${sayGroup(r, dict, home, bare)})`);
+  const parts = g.all.map(one);
+  if (g.any.length) parts.push(`${g.any.length > 1 ? "either " : ""}${g.any.map(one).join(" or ")}`);
+  if (g.none.length) {
+    const left = g.none.map((r) => one(r).replace(/^who are /, "").replace(/^who /, "those who "));
+    parts.push(`${parts.length || left[0]!.startsWith("those ") ? "but " : ""}not ${left.join(" or ")}`);
+  }
+  return parts.join(", ");
+}
+export interface Part { path: Path; lead: string; text: string }
+/** One shelf as the parts of a sentence, each with the words that join it to what comes before. When households are counted, their own rules come first, then the rules one member must meet, then those no member may meet. */
+export function aloud(s: Spec, shelf: Shelf, dict: Dict): Part[] {
+  const g = s[shelf], homes = s.unit === "households", are = shelf === "match" && s.measure === "rate", out: Part[] = [];
+  const personal = (r: Rule) => homes && (isLeaf(r) ? [r] : leaves(r)).some((x) => dict.get(x.field)?.unit === "person"), own = (r: Rule) => !personal(r);
+  /** `lead` gets the rule’s place in its run and its words. `about`: the rules are about a member. */
+  const run = (b: Bucket, keep: (r: Rule) => boolean, about: boolean, lead: (n: number, text: string) => string) => {
+    let n = 0;
+    g[b].forEach((r, i) => {
+      if (!keep(r)) return;
+      const said = isLeaf(r) ? clause(r, dict, homes && !about) : sayGroup(r, dict, homes && !about, about);
+      const text = !isLeaf(r) && !(about && b === "all") ? `(${said})` : about || b === "none" ? said.replace(/^who are /, "") : said;
+      out.push({ path: [shelf, b, i], lead: lead(n++, text), text });
+    });
+  };
+  const those = (t: string) => (t.startsWith("who ") ? "those " : ""), either = g.any.length > 1 ? "either " : "";
+  const member = (t: string) => MEMBER[s.member] + (s.member !== "any" && t.startsWith("who ") ? "one " : "");
+  const theirs = g.any.some(personal); // then the whole “at least one of” list is about one member
+  run("all", own, false, () => "");
+  if (!theirs) run("any", own, false, (n) => (n ? "or " : either));
+  run("none", own, false, (n, t) => (n ? "or " : out.length || (those(t) && !are) ? "but not " : "not ") + those(t));
+  const before = out.length;
+  run("all", (r) => personal(r) && isLeaf(r), true, (n, t) => (n ? "" : member(t)));
+  if (theirs) run("any", () => true, true, (n, t) => (n ? "or " : (out.length > before ? "" : member(either || t)) + either));
+  run("all", (r) => personal(r) && !isLeaf(r), true, (_, t) => member(t)); // each may be met by a different member
+  run("none", personal, true, (n) => (n ? "or " : `${out.length ? "but " : ""}with no member `));
+  // “What share of people are employed”, “have a degree in computing” or “are those who arrived in 2010”.
+  const first = out[0];
+  if (are && first) {
+    first.text = first.text.replace(/^who are /, "");
+    if (first.lead.startsWith("with ")) first.lead = first.lead.replace("with", "have");
+    else if (!first.lead && first.text.startsWith("with ")) Object.assign(first, { lead: "have ", text: first.text.slice(5) });
+    else first.lead = `are ${first.lead.startsWith("wh") ? "those " : ""}${first.lead}${/(those|one) $/.test(first.lead) ? "" : those(first.text)}`;
+  }
+  return out;
+}
+/** A question’s rules as chips in one line. What is left out says so. */
+export function rules(s: Spec, dict: Dict): string {
+  const one = (r: Rule): string => { if (!isLeaf(r)) return `(${list(r)})`; const { name, value } = chip(r, dict); return `${name}: ${value}`; };
+  const list = (g: Group): string => {
+    const yes = g.all.map(one), no = g.none.map(one).join(" or ");
+    if (g.any.length) yes.push(`${g.any.length > 1 ? "at least one of " : ""}${g.any.map(one).join(" or ")}`);
+    return [...yes, ...(no ? [`${yes.length ? "excluding" : "all except"} ${no}`] : [])].join("; ");
+  };
+  return [list(s.base) && `Start with ${list(s.base)}`, list(s.match) && `Count ${list(s.match)}`].filter(Boolean).join(". ") || (s.unit === "people" ? "Everyone" : "Every household");
 }
 /** A first, always valid, value for a newly placed field. */
 export function starter(f: Field): Leaf {

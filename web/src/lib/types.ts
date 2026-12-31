@@ -16,7 +16,7 @@ export interface Field {
   key: string; label: string; unit: "person" | "household" | "area"; group: string; kind: "category" | "flag" | "number" | "multi";
   help: string; codes: { code: Code; label: string }[]; coverage: string; lo: number; hi: number; step: number;
   fmt: "int" | "usd" | "pct" | "year" | "decimal"; ops: Op[]; groupable: boolean; metric: boolean; sensitive: boolean;
-  phrase: string; lower: boolean; stage: number; acs: string; source: string;
+  phrase: string; home: string; lower: boolean; stage: number; acs: string; source: string;
 }
 export interface Release { release_no: number; revision: number; archive_revision: number }
 export interface Cell {
@@ -33,7 +33,7 @@ export interface Point { year: number; total: number; aapi: number; share: numbe
 export interface County { fips: string; name: string; alias: string; region: string; series: Point[] }
 export interface Atlas { counties: County[]; state: Point[]; release: Release }
 export interface Zone { id: string; fips: string; lon: number; lat: number; n: number }
-export interface Site { site_id: string; org_id: string; name: string; label: string; fips: string; lon: number; lat: number; step_free: string; checked_on: string; status: string; services: string; unknown_languages: number }
+export interface Site { site_id: string; org_id: string; name: string; label: string; fips: string; lon: number; lat: number; step_free: string; checked_on: string | null; status: string; services: string; unknown_languages: number }
 export interface Facility { id: string; kind: string; name: string; fips: string; county: string; lon: number; lat: number; program: string; language: string; step_free: string; period: string }
 export interface Route { id: string; name: string; mode: string; period: string; stops: { name: string; fips: string; lon: number; lat: number }[] }
 export interface Flow { origin: string; origin_name: string; dest: string; dest_name: string; jobs: number }

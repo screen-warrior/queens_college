@@ -9,7 +9,7 @@ import { api } from "../lib/api";
 import { saveFigure } from "../lib/chartImage";
 import { ask, client, get, message, useDebounced, useDictionary, useTitle } from "../lib/data";
 import { day, DISCLOSURE, num, plural } from "../lib/format";
-import { add, analyzeLink, askAs, askedAs, blank, complete, decode, encode, isEmpty, isLeaf, narrow, replaceAt, spoken, YEARS, type Dict, type Path } from "../lib/spec";
+import { add, aloud, analyzeLink, askAs, askedAs, at, blank, complete, decode, encode, isEmpty, isLeaf, narrow, replaceAt, YEARS, type Dict, type Path } from "../lib/spec";
 import type { Answer, Leaf, Release, Saved, Spec, View } from "../lib/types";
 
 const FIRST = complete({ match: { all: [{ field: "birth", op: "eq", value: "KR" }, { field: "age", op: "between", value: [20, 25] }], any: [], none: [] } });
@@ -144,20 +144,18 @@ function Workspace({ spec, dict, saved }: { spec: Spec; dict: Dict; saved: strin
 
 /** The question as an editable sentence, with a box for everyday wording. */
 function Sentence({ spec, dict, a, commit }: { spec: Spec; dict: Dict; a: Actions; commit: (s: Spec, t?: string) => void }) {
-  const phrase = (shelf: "base" | "match") => (["all", "any", "none"] as const).flatMap((b) => spec[shelf][b].map((r, i) => {
-    const { lead, text } = spoken(spec, shelf, b, i, dict), path: Path = [shelf, b, i];
-    return <span key={shelf + b + i}>{lead}{isLeaf(r) ? <button type="button" className="blank" onClick={() => a.edit(path)}>{text}</button> : text} </span>;
-  }));
+  const phrase = (shelf: "base" | "match") => aloud(spec, shelf, dict).map(({ path, lead, text }) => (
+    <span key={path.join()}>{lead}{isLeaf(at(spec, path)!) ? <button type="button" className="blank" onClick={() => a.edit(path)}>{text}</button> : text} </span>));
   const where = <button type="button" className="blank" onClick={a.openScope}>{!spec.counties.length ? "New York State" : spec.counties.length < 4 ? spec.counties.map((c) => dict.get("county")?.codes.find((x) => x.code === c)?.label).join(" and ") : `${spec.counties.length} counties`}</button>;
   const year = <select className="blank" aria-label="Year" value={spec.year} onChange={(e) => commit({ ...spec, year: Number(e.target.value) }, `Snapshot ${e.target.value}.`)}>{YEARS.map((y) => <option key={y}>{y}</option>)}</select>;
-  const personal = spec.unit === "households" && [...spec.base.all, ...spec.match.all].some((r) => isLeaf(r) && dict.get(r.field)?.unit === "person"), who = spec.unit === "people" ? "people " : personal ? { any: "households with any member ", all: "households where every applicable member is ", reference: "households whose reference member is " }[spec.member] : "households ";
+  const who = `${spec.unit} `;
   const metric = dict.get(spec.metric ?? ""), nobody = isEmpty(spec.base) && isEmpty(spec.match);
   const starter = nobody && <button type="button" className="blank" onClick={() => a.place(dict.get("birth")!, "match")}>choose who to count</button>;
   const now = askedAs(spec);
   return (
     <section className="sentence" aria-label="Your question">
       <p className="question">{spec.measure === "distribution" && <>Where do {who}{phrase("base")}{phrase("match")}{starter} live in {where} during {year}?</>}
-        {spec.measure === "rate" && <>What share of {who}{phrase("base")}{isEmpty(spec.base) && "in each group "}{isEmpty(spec.match) ? <button type="button" className="blank" onClick={() => a.place(dict.get("earnings")!, "match")}>choose what to count</button> : <>are {phrase("match")}</>} in {where} during {year}?</>}
+        {spec.measure === "rate" && <>What share of {who}{phrase("base")}{isEmpty(spec.base) && "in each group "}{isEmpty(spec.match) ? <button type="button" className="blank" onClick={() => a.place(dict.get("earnings")!, "match")}>choose what to count</button> : phrase("match")} in {where} during {year}?</>}
         {spec.measure === "count" && <>How many {who}{phrase("base")}{phrase("match")}{starter} are in {where} during {year}?</>}
         {spec.measure === "median" && <>What is the median {metric?.label.toLowerCase()} of {who}{phrase("base")}{phrase("match")} in {where} during {year}?</>}</p>
       <div className="row wrap between"><Segmented label="Ask about this group" value={now} options={[{ id: "where", label: "Where they live" }, { id: "share", label: "Share of each county" }, { id: "earn", label: "Earnings within this group" }]} onPick={(x) => commit(askAs(spec, x))} /><Guided commit={commit} /></div>

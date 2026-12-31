@@ -14,6 +14,7 @@ from atlas.main import create_app
 
 KEY, ORIGIN = "test-Key-1", "https://127.0.0.1:8443"
 WRITE = {"Origin": ORIGIN, "X-Demo-Request": "1"}
+STAFF = "/api/staff/import"
 
 
 @pytest.fixture(scope="session")
@@ -79,3 +80,26 @@ def ask(web):
         return r.json()
 
     return _ask
+
+
+def post(web, url, body=None, method="POST"):
+    return web.request(method, url, json=body, headers=WRITE)
+
+
+def shown(web):
+    """The name of the current preview, as a window that is up to date would send it."""
+    return web.get(STAFF).json()["batch"]["preview"]
+
+
+def review(web, on=True):
+    return post(web, f"{STAFF}/reviewed", {"preview": shown(web), "reviewed": on})
+
+
+def confirm(web):
+    return post(web, f"{STAFF}/publish", {"confirm": True, "preview": shown(web)})
+
+
+def publish(web):
+    post(web, f"{STAFF}/sample")
+    review(web)
+    return confirm(web)

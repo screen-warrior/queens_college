@@ -463,8 +463,10 @@ def either(said: list[str]) -> str:
     return f"{', '.join(rest)}{',' if any(' or ' in s for s in said) else ''} or {last}" if rest else last
 
 
-def say_leaf(leaf: Leaf, names: dict[str, str]) -> str:
+def say_leaf(leaf: Leaf, names: dict[str, str], home: bool = False) -> str:
+    """`home`: a household is counted, so "in households of 4" is just "of 4"."""
     f = BY_KEY[leaf.field]
+    phrase = home and f.home or f.phrase
     if leaf.op in ("known", "missing"):
         return f"with {f.label.lower()} {'recorded' if leaf.op == 'known' else 'unknown'}"
     if f.kind == "number":
@@ -487,42 +489,71 @@ def say_leaf(leaf: Leaf, names: dict[str, str]) -> str:
             "lte": lambda: f"in {v} or earlier" if year else f"{amount(f, v)} or less",
             "lt": lambda: f"before {v}" if year else f"less than {amount(f, v)}",
         }[leaf.op]()  # type: ignore[arg-type]
-        return f.phrase.replace("{v}", say) if f.phrase else f"with {f.label.lower()} {say}"
+        return phrase.replace("{v}", say) if phrase else f"with {f.label.lower()} {say}"
     codes = leaf.value if isinstance(leaf.value, list) else [leaf.value]
     said = [label(f, c, names) for c in codes]
-    if f.kind == "flag" and not f.phrase:
+    if f.kind == "flag" and not phrase:
         return f"with “{f.label}” marked {either(said).lower()}"
     lower = f.key in F.SPOKEN_LOWER
     text = either([s[0].lower() + s[1:] if lower else s for s in said])
-    return f.phrase.replace("{v}", text) if f.phrase else f"with {f.label.lower()}: {text}"
+    return phrase.replace("{v}", text) if phrase else f"with {f.label.lower()}: {text}"
 
 
-def say_group(g: Group, names: dict[str, str], nobody: bool = False) -> str:
-    """`nobody`: a household is counted and the excluded rules are about its members, so it leaves when any one fits."""
-    say = lambda n: say_leaf(n, names) if isinstance(n, Leaf) else f"({say_group(n, names)})"  # noqa: E731
+def say_group(g: Group, names: dict[str, str], home: bool = False, bare: bool = False) -> str:
+    """`bare`: the words follow "member", so "who are employed" is just "employed"."""
+
+    def say(n: Leaf | Group) -> str:
+        if isinstance(n, Group):
+            return f"({say_group(n, names, home, bare)})"
+        said = say_leaf(n, names, home)
+        return said.removeprefix("who are ") if bare else said
+
     parts = [", ".join(say(n) for n in g.all)] if g.all else []
     if g.any:
         parts.append("either " + " or ".join(say(n) for n in g.any) if len(g.any) > 1 else say(g.any[0]))
     if g.none:
         said = [say(n).removeprefix("who are ") for n in g.none]  # after "not", "who are employed" is just "employed"
-        if not nobody:
-            said = [f"those {s}" if s.startswith("who ") else s for s in said]
+        said = [f"those {s}" if s.startswith("who ") else s for s in said]
         but = "but " if parts or said[0].startswith("those ") else ""
-        parts.append(f"{but}{'with no member' if nobody else 'not'} {' or '.join(said)}")
+        parts.append(f"{but}not {' or '.join(said)}")
+    return ", ".join(parts)
+
+
+MEMBER = {
+    "any": "with any member",
+    "all": "where every applicable member is",
+    "reference": "whose reference person is",
+}
+
+
+def say_shelf(spec: Spec, g: Group, names: dict[str, str]) -> str:
+    """A household's own rules come first, then the rules one of its members must meet, then those no member may meet."""
+    if spec.unit == "people":
+        return say_group(g, names)
+    personal = lambda n: any(BY_KEY[x.field].unit == "person" for x in ([n] if isinstance(n, Leaf) else n.leaves()))  # noqa: E731
+    theirs = any(map(personal, g.any))  # then the whole "at least one of" list is about one member
+    own = Group(
+        all=[n for n in g.all if not personal(n)],
+        any=[] if theirs else g.any,
+        none=[n for n in g.none if not personal(n)],
+    )
+    same = Group(all=[n for n in g.all if personal(n) and isinstance(n, Leaf)], any=g.any if theirs else [])
+    apart = [n for n in g.all if personal(n) and isinstance(n, Group)]  # each may be met by a different member
+    parts = [] if own.empty else [say_group(own, names, home=True)]
+    for x in (same, *apart):
+        if not x.empty:
+            said = say_group(x, names, bare=True)
+            one = "one " if spec.member != "any" and said.startswith("who ") else ""
+            parts.append(f"{MEMBER[spec.member]} {one}{said}")
+    if nobody := [say_group(Group(all=[n]), names, bare=True) for n in g.none if personal(n)]:
+        parts.append(f"{'but ' if parts else ''}with no member {' or '.join(nobody)}")
     return ", ".join(parts)
 
 
 def describe(spec: Spec, names: dict[str, str]) -> dict:
     """The title, sentence and formula, all derived from the same question."""
     unit = spec.unit
-    who = {
-        "any": "with any member",
-        "all": "where every applicable member is",
-        "reference": "whose reference person is",
-    }[spec.member]
-    personal = lambda **g: unit == "households" and any(BY_KEY[x.field].unit == "person" for x in Group(**g).leaves())  # noqa: E731
-    told = lambda g: (f"{who} " if personal(all=g.all, any=g.any) else "") + say_group(g, names, personal(none=g.none))  # noqa: E731
-    base, match = told(spec.base), told(spec.match)
+    base, match = (say_shelf(spec, g, names) for g in (spec.base, spec.match))
     group = f"{unit} {base}" if base else unit
     where = (
         "New York State"

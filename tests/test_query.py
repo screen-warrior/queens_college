@@ -9,7 +9,7 @@ import json
 from threading import Lock
 
 import pytest
-from conftest import WRITE
+from conftest import WRITE, publish
 
 from atlas.fields import FIELDS, YEARS, can_group
 from atlas.parse import COUNTRY, PEOPLE, parse
@@ -344,11 +344,6 @@ def test_a_theme_color_means_the_same_in_every_year(web, name):
     assert every == [r["value"] for t in years.values() for r in t["rows"]]  # the values that are drawn, no others
 
 
-def publish(web):
-    for step in ("sample", "reviewed", "publish"):
-        assert web.post(f"/api/staff/import/{step}", json={"confirm": True}, headers=WRITE).status_code == 200
-
-
 def test_a_publication_renews_theme_colors(web):
     theme = lambda y=2024: web.get(f"/api/layers/theme/language?year={y}").json()  # noqa: E731
     old = theme()
@@ -421,6 +416,38 @@ def test_every_field_can_be_used(ask, f):
 def test_rules_read_as_plain_words(ask, words, rules):
     r = ask(unit=words.split()[0], match=rules, measure="rate", row=None)
     assert r["text"]["title"] == f"Share of {words}"
+
+
+RENTS, BURDEN = {"field": "tenure", "op": "eq", "value": "rent"}, {"field": "rent_share_pct", "op": "gte", "value": 30}
+
+
+@pytest.mark.parametrize(
+    "words,spec",
+    {
+        "households in renter homes spending at least 30% of income on rent": {
+            "base": {"all": [RENTS]},
+            "match": {"all": [BURDEN]},
+        },
+        # A household's own rules come first, whichever was chosen first. Only the rest is about a member.
+        "households in renter homes, with any member born in South Korea, ages 20 through 25": {
+            "match": {"all": [KR, RENTS, YOUNG]}
+        },
+        "households of at least 4, with any member either born in South Korea or ages 20 through 25": {
+            "match": {"all": [{"field": "household_size", "op": "gte", "value": 4}], "any": [KR, YOUNG]}
+        },
+        "households either in renter homes or of at least 4": {
+            "match": {"any": [RENTS, {"field": "household_size", "op": "gte", "value": 4}]}
+        },
+        "households with any member born in South Korea, with any member ages 20 through 25": {
+            "match": {"all": [KR, {"all": [YOUNG]}]}
+        },
+        "households not in renter homes, but with no member earning at least $50,000 a year": {
+            "match": {"none": [PAY, RENTS]}
+        },
+    }.items(),
+)
+def test_household_rules_come_before_the_rules_about_a_member(ask, words, spec):
+    assert ask(unit="households", **spec, measure="rate", row=None)["text"]["title"] == f"Share of {words}"
 
 
 @pytest.mark.parametrize(

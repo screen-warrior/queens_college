@@ -29,9 +29,9 @@ export function Headline({ a, metric }: { a: Answer; metric?: Field | null }) {
   return (
     <p className="headline">
       <span className="big">{m === "distribution" ? num(t.matched) : reading(m, t.value, metric)}</span>
-      <span>{m === "distribution" && <>{u} match. Each group’s percentage divides by these {num(t.matched)}, so the groups add to 100%.</>}
+      <span>{m === "distribution" && <>{u} match. Each group’s percentage divides by these {num(t.matched)}, so the groups add to 100%. {left}</>}
         {m === "rate" && <><b>{num(t.matched)}</b> of <b>{num(t.denominator)}</b> {u} with a known answer. {left}</>}
-        {m === "count" && <>{u} match, by weight.</>}{m === "median" && <>is the middle weighted value among {num(t.known)} {u} with a known answer. {t.missing > 0 && `${num(t.missing)} unknown are left out.`}</>}
+        {m === "count" && <>{u} match, by weight. {left}</>}{m === "median" && <>is the middle weighted value among {num(t.known)} {u} with a known answer. {t.missing > 0 && `${num(t.missing)} unknown are left out.`}</>}
         {" "}Based on {plural(t.profiles ?? 0, "fictional profile")}.{t.sparse && " That is a thin sample, so read it as illustrative."}</span>
     </p>
   );
