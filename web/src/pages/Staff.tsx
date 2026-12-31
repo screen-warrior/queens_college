@@ -1,26 +1,26 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, NavLink, useParams, useSearchParams } from "react-router";
 import { Bars } from "../components/charts";
 import { DublinCore, ItemBody } from "./Archive";
 import { Await, Btn, Check, Confirm, DownloadBtn, Icon, Pager, Segmented, Select, SyntheticTag, say } from "../components/ui";
 import { api } from "../lib/api";
-import { ask, get, message, refreshAll, useDebounced, useDictionary, useTitle } from "../lib/data";
+import { ask, client, get, message, refreshAll, useDebounced, useDictionary, useTitle } from "../lib/data";
 import { DISCLOSURE, day, money, num, pct, plural, signed } from "../lib/format";
-import { analyzeLink, chip, complete, decode, leaves } from "../lib/spec";
+import { analyzeLink, chip, complete, decode, leaves, same } from "../lib/spec";
 import type { Hit, Item, Release, Saved, Spec } from "../lib/types";
 
 const TABS = [["review", "Data review"], ["census", "Census mapping"], ["inspect", "Inspect records"], ["archive", "Archive editor"], ["requests", "Research requests"], ["milestones", "Milestones"]] as const;
 
 export function Staff() {
-  const { tab = "review" } = useParams(), [asking, setAsking] = useState(false), title = TABS.find((t) => t[0] === tab)?.[1] ?? "Staff demo";
+  const { tab = "review" } = useParams(), [asking, setAsking] = useState(false), [resets, setResets] = useState(0), title = TABS.find((t) => t[0] === tab)?.[1] ?? "Staff demo";
   useTitle(`${title}, staff demo`);
-  const reset = useMutation({ mutationFn: () => api("/api/staff/reset", { body: { confirm: true } }), onSuccess: async () => { setAsking(false); await refreshAll(); say("Demo reset to its starting data. You’re still signed in."); } });
+  const reset = useMutation({ mutationFn: () => api("/api/staff/reset", { body: { confirm: true } }), onSuccess: async () => { setAsking(false); await refreshAll(); setResets((n) => n + 1); say("Demo reset to its starting data. You’re still signed in."); } });
   return (
     <div className="page staff">
       <header className="row between wrap"><div><h1>Staff demo</h1><p className="hint">A simulated workspace. Anyone with the demo key can use it, and publishing changes only this demo.</p></div><Btn icon="replay" onClick={() => setAsking(true)}>Reset demo</Btn></header>
       <nav aria-label="Staff sections" className="tabs">{TABS.map(([id, name]) => <NavLink key={id} to={`/staff/${id}`} className={id === tab ? "active" : ""} aria-current={id === tab ? "page" : undefined}>{name}</NavLink>)}</nav>
-      {tab === "review" ? <Review /> : tab === "census" ? <Census /> : tab === "inspect" ? <Inspect /> : tab === "archive" ? <Editor /> : tab === "requests" ? <Requests /> : tab === "milestones" ? <Milestones /> : <p>There is no such section. <Link to="/staff/review">Open data review</Link>.</p>}
+      <Fragment key={resets}>{tab === "review" ? <Review /> : tab === "census" ? <Census /> : tab === "inspect" ? <Inspect /> : tab === "archive" ? <Editor /> : tab === "requests" ? <Requests /> : tab === "milestones" ? <Milestones /> : <p>There is no such section. <Link to="/staff/review">Open data review</Link>.</p>}</Fragment>
       {asking && <Confirm title="Reset the demo?" action="Reset everything" busy={reset.isPending} onNo={() => setAsking(false)} onYes={() => reset.mutate()}><p>This restores the first data release, the original archive, the example analyses and the sample requests. Drafts, notes and saved analyses made since then are removed. It doesn’t sign anyone out.</p>{reset.error ? <p className="invalid" role="alert">{message(reset.error)}</p> : null}</Confirm>}
     </div>
   );
@@ -101,7 +101,7 @@ function Census() {
         <Select label="County" value={geoid} options={d.rows.map((x) => ({ code: x.geoid, label: x.name ?? x.geoid }))} onPick={setGeoid} /></section>
       <section><h2>{r.name} County</h2><p className="geoid"><span><small>State</small>{geoid.slice(0, 2)}</span>+<span><small>County</small>{geoid.slice(2)}</span>=<span><small>GEOID</small>{geoid}</span></p>
         <div className="scroll" tabIndex={0} role="region" aria-label="Field mapping"><table className="tight"><caption>Raw row beside its mapped fields</caption><thead><tr><th scope="col">Source column</th><th scope="col">Raw value</th><th scope="col">Mapped to</th></tr></thead><tbody>{d.header.map((h, i) => <tr key={h}><th scope="row"><code>{h}</code></th><td>{r.raw[i] ?? "null"}</td><td>{({ B02001_001E: `Total population, ${num(r.total)}`, B02001_005E: `Asian alone, ${num(r.asian_alone)}`, B02001_006E: `Native Hawaiian and Other Pacific Islander alone, ${num(r.nhpi_alone)}`, NAME: "Label only", state: "First two digits of the GEOID", county: "Last three digits of the GEOID" } as Record<string, string>)[h] ?? (h.endsWith("M") ? "Margin of error, unavailable" : "Not used")}</td></tr>)}</tbody></table></div></section>
-      <section><h2>What a real release would need</h2><ul><li>The two “alone” columns leave out multiracial respondents. Adding them doesn’t give a full AAPI count.</li><li>The demo’s AAPI figure is a separate, hypothetical field with its own definition.</li><li>Margins of error can’t simply be added together.</li><li>Someone has to approve the group definition, the boundary year, suppressed values and every change made to the data.</li></ul></section></div>}</Await>
+      <section><h2>What a real release would need</h2><ul className="points"><li>The two “alone” columns leave out multiracial respondents. Adding them doesn’t give a full AAPI count.</li><li>The demo’s AAPI figure is a separate, hypothetical field with its own definition.</li><li>Margins of error can’t simply be added together.</li><li>Someone has to approve the group definition, the boundary year, suppressed values and every change made to the data.</li></ul></section></div>}</Await>
   );
 }
 
@@ -123,16 +123,23 @@ function Inspect() {
       {spec && <p>{spec.year}. {[...leaves(complete(spec).base), ...leaves(complete(spec).match)].map((r) => { const c = chip(r, dict); return `${c.name}: ${c.value}`; }).join("; ") || "Everyone"}. <Link to={analyzeLink(complete(spec))}>Open in Analyze</Link></p>}</section>
       <Await q={q} what="records">{d && <section aria-busy={q.isPlaceholderData}><p role="status"><b>{plural(d.profiles, people ? "profile" : "household")}</b> representing {num(d.weight)} simulated {d.unit}</p>
         <div className="scroll" tabIndex={0} role="region" aria-label="Mock records"><table className="tight"><thead><tr>{(people ? ["Mock ID", "Age", "Snapshot", "County", "Birthplace", "Ancestry", "Annual earnings", "Personal income", "Household income", "Employment", "Weight", "Why it qualifies"] : ["Mock ID", "Snapshot", "County", "Size", "Type", "Home", "Household income", "Weight", "Why it qualifies", "Members"]).map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
-          <tbody>{d.rows.map((r) => <Record key={r.id} open={open === r.household_id} cols={10} roster={r.household_id}><th scope="row">{r.id}</th>{people && <td>{r.age}</td>}<td>{r.year}</td><td>{r.county}</td>{people ? <><td>{r.birthplace}</td><td>{r.ancestry}</td><td>{(r.age ?? 0) < 16 ? "Not applicable" : usd(r.earnings)}</td><td>{(r.age ?? 0) < 16 ? "Not applicable" : usd(r.personal_income)}</td><td>{usd(r.household_income)}</td><td>{r.employment}</td></> : <><td>{r.household_size}</td><td>{r.household_type}</td><td>{r.tenure}</td><td>{usd(r.household_income)}</td></>}<td>{num(r.weight)}</td><td>{r.because.map((x) => `${x.label}: ${x.value}`).join("; ") || "No rule"}</td>{!people && <td><Btn kind="quiet" aria-expanded={open === r.household_id} onClick={() => setOpen(open === r.household_id ? null : r.household_id)}>Roster</Btn></td>}</Record>)}</tbody></table></div>
+          <tbody>{d.rows.map((r) => <Record key={r.id} open={open === r.household_id} cols={10} roster={r.household_id}><th scope="row">{r.id}</th>{people && <td>{r.age}</td>}<td>{r.year}</td><td>{r.county}</td>{people ? <><td>{r.birthplace}</td><td>{r.ancestry}</td><td>{(r.age ?? 0) < 16 ? "Not applicable" : usd(r.earnings)}</td><td>{(r.age ?? 0) < 16 ? "Not applicable" : usd(r.personal_income)}</td><td>{usd(r.household_income)}</td><td>{r.employment}</td></> : <><td>{r.household_size}</td><td>{r.household_type}</td><td>{r.tenure}</td><td>{usd(r.household_income)}</td></>}<td>{num(r.weight)}</td><td className="reason">{r.because.map((x) => `${x.label}: ${x.value}`).join("; ") || "No rule"}</td>{!people && <td><Btn kind="quiet" aria-expanded={open === r.household_id} onClick={() => setOpen(open === r.household_id ? null : r.household_id)}>Roster</Btn></td>}</Record>)}</tbody></table></div>
         <Pager page={d.page} size={d.size} total={d.profiles} go={setPage} /></section>}</Await></div>
   );
 }
 function Record({ children, open, roster, cols }: { children: ReactNode; open: boolean; roster: number; cols: number }) {
-  const q = useQuery({ ...get<{ members: { id: string; relationship: string; age: number; birthplace: string; language: string | null; earnings: number | null; weight: number }[] }>(`/api/staff/households/${roster}`), enabled: open });
-  return <><tr>{children}</tr>{open && <tr className="roster"><td colSpan={cols}>{q.data ? <ul>{q.data.members.map((m) => <li key={m.id}><b>{m.relationship}</b>, age {m.age}, {m.birthplace}, speaks {m.language ?? "an unknown language"}, {m.age < 16 ? "earnings not applicable" : m.earnings == null ? "earnings unknown" : `earns ${money(m.earnings)}`} <span className="hint">{m.id}</span></li>)}</ul> : "Loading…"}</td></tr>}</>;
+  const q = useQuery({ ...get<{ members: { id: string; member_no: number; relationship: string; age: number; birthplace: string; language: string | null; earnings: number | null; weight: number }[] }>(`/api/staff/households/${roster}`), enabled: open });
+  return <><tr>{children}</tr>{open && <tr className="roster"><td colSpan={cols}>{q.data ? <ul>{q.data.members.map((m) => <li key={m.id}><b>Member {m.member_no}, {m.relationship.toLowerCase()}</b>, age {m.age}, {m.birthplace}, speaks {m.language ?? "an unknown language"}, {m.age < 16 ? "earnings not applicable" : m.earnings == null ? "earnings unknown" : `earns ${money(m.earnings)}`} <span className="hint">{m.id}</span></li>)}</ul> : "Loading…"}</td></tr>}</>;
 }
 
 /* ---- archive editor ---- */
+
+/** A form keeps only what a person has changed, until it is saved. Every other field follows the saved values. */
+function useEdits<T extends object>(saved: T) {
+  const [edits, setEdits] = useState<Partial<T>>({}), v: T = { ...saved, ...edits };
+  const without = (o: Partial<T>, than: T) => Object.fromEntries(Object.entries(o).filter(([k, x]) => !same(x, than[k as keyof T]))) as Partial<T>;
+  return { v, changed: !same(v, saved), edit: (o: Partial<T>) => setEdits((old) => without({ ...old, ...o }, saved)), stored: (sent: T) => setEdits((old) => without(old, sent)), clear: () => setEdits({}) };
+}
 
 interface Draft { id: string; description: string; rights: string; subjects: string[]; saved_at: string }
 function Editor() {
@@ -143,24 +150,26 @@ function Editor() {
   return (
     <div className="stack-lg"><section><h2>Archive editor</h2><div className="filters"><label className="field grow"><span className="cap">Find an object</span><input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Title or subject" /></label>{drafts.data && drafts.data.drafts.length > 0 && <Select label="Open a draft" value="" options={[{ code: "", label: plural(drafts.data.drafts.length, "draft") }, ...drafts.data.drafts.map((x) => ({ code: x.id, label: x.id }))]} onPick={(v) => v && set({ item: v })} />}</div>
       {typed && hits.data && <ul className="links">{hits.data.results.map((h) => <li key={h.id}><button type="button" className="textlink" onClick={() => { set({ item: h.id.slice(5) }); setFind(""); }}>{h.title}</button><span className="hint">{h.county}</span></li>)}{!hits.data.results.length && <li>No object matches.</li>}</ul>}</section>
-      <Await q={item} what="this object">{item.data && drafts.data && <Form key={`${id}${draft?.saved_at ?? ""}`} item={item.data} draft={draft} />}</Await></div>
+      <Await q={item} what="this object">{item.data && drafts.data && <Form key={id} item={item.data} draft={draft} />}</Await></div>
   );
 }
 function Form({ item, draft }: { item: Item; draft?: Draft }) {
-  const live = { description: String(item.dc.description), rights: String(item.dc.rights), subjects: item.subjects.map((s) => s.label) };
-  const [v, setV] = useState(draft ?? live), [word, setWord] = useState(""), [confirming, setConfirming] = useState(false);
-  const body = { description: v.description, rights: v.rights, subjects: v.subjects }, changed = JSON.stringify(body) !== JSON.stringify(draft ? { description: draft.description, rights: draft.rights, subjects: draft.subjects } : live), wrong = !v.description.trim() ? "Write a description." : !v.rights.trim() ? "Write a rights statement." : !v.subjects.length ? "Add at least one subject." : "";
+  const { v, changed, edit, stored, clear } = useEdits(draft ? { description: draft.description, rights: draft.rights, subjects: draft.subjects } : { description: String(item.dc.description), rights: String(item.dc.rights), subjects: item.subjects.map((s) => s.label) });
+  const [word, setWord] = useState(""), [confirming, setConfirming] = useState(false);
+  const wrong = !v.description.trim() ? "Write a description." : !v.rights.trim() ? "Write a rights statement." : !v.subjects.length ? "Add at least one subject." : "";
   const url = `/api/staff/drafts/${item.id}`, bad = (e: unknown) => say(message(e), true);
-  const save = useMutation({ mutationFn: () => api(url, { method: "PUT", body }), onSuccess: async () => { await refreshAll(); say("Draft saved. Readers don’t see it yet."); }, onError: bad });
-  const drop = useMutation({ mutationFn: () => api(url, { method: "DELETE" }), onSuccess: async () => { await refreshAll(); say("Draft removed."); }, onError: bad });
-  const publish = useMutation({ mutationFn: () => api(`${url}/publish`, { body: { confirm: true } }), onSuccess: async () => { setConfirming(false); await refreshAll(); say("Published. Search and connections are up to date."); }, onError: bad });
-  const addWord = () => { const w = word.trim().replace(/\s+/g, " "); if (w && v.subjects.length < 8 && !v.subjects.some((s) => s.toLowerCase() === w.toLowerCase())) setV({ ...v, subjects: [...v.subjects, w] }); setWord(""); };
+  // The service's answer is shown at once. The requests that follow can finish in any order without bringing old text back.
+  const keep = (...now: Draft[]) => client.setQueryData<{ drafts: Draft[] }>(["/api/staff/drafts"], (d) => d && { ...d, drafts: [...now, ...d.drafts.filter((x) => x.id !== item.id)] });
+  const save = useMutation({ mutationFn: (sent: typeof v) => api<Draft>(url, { method: "PUT", body: sent }), onSuccess: async (d, sent) => { keep(d); await refreshAll(); stored(sent); say("Draft saved. Readers don’t see it yet."); }, onError: bad });
+  const drop = useMutation({ mutationFn: () => api(url, { method: "DELETE" }), onSuccess: async () => { keep(); await refreshAll(); clear(); say("Draft removed."); }, onError: bad });
+  const publish = useMutation({ mutationFn: () => api<Item>(`${url}/publish`, { body: { confirm: true } }), onSuccess: async (i) => { client.setQueryData([`/api/archive/${item.id}`], i); keep(); setConfirming(false); await refreshAll(); say("Published. Search and connections are up to date."); }, onError: bad });
+  const addWord = () => { const w = word.trim().replace(/\s+/g, " "); if (w && v.subjects.length < 8 && !v.subjects.some((s) => s.toLowerCase() === w.toLowerCase())) edit({ subjects: [...v.subjects, w] }); setWord(""); };
   return (
     <div className="editor"><section><h2>{item.title}</h2><p className="hint">{item.id}, in <Link to={`/exhibits/${item.exhibit.id}`}>{item.exhibit.title}</Link>. {draft ? `A draft was saved ${day(draft.saved_at)}.` : "No draft."}</p>
-      <form onSubmit={(e) => { e.preventDefault(); if (!wrong) save.mutate(); }}>
-        <label className="field"><span className="cap">Description</span><textarea rows={4} maxLength={2000} value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} required /></label>
-        <div className="field"><span className="cap">Subjects</span><div>{v.subjects.map((s) => <span key={s} className="pill">{s}<button type="button" aria-label={`Remove ${s}`} onClick={() => setV({ ...v, subjects: v.subjects.filter((x) => x !== s) })}><Icon name="close" size={12} /></button></span>)}</div><div className="row"><input aria-label="New subject" value={word} maxLength={60} onChange={(e) => setWord(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addWord(); } }} /><Btn icon="plus" onClick={addWord} disabled={!word.trim() || v.subjects.length >= 8}>Add subject</Btn></div></div>
-        <label className="field"><span className="cap">Rights</span><textarea rows={2} maxLength={500} value={v.rights} onChange={(e) => setV({ ...v, rights: e.target.value })} required /></label>
+      <form onSubmit={(e) => { e.preventDefault(); if (!wrong) save.mutate(v); }}>
+        <label className="field"><span className="cap">Description</span><textarea rows={4} maxLength={2000} value={v.description} onChange={(e) => edit({ description: e.target.value })} required /></label>
+        <div className="field"><span className="cap">Subjects</span><div>{v.subjects.map((s) => <span key={s} className="pill">{s}<button type="button" aria-label={`Remove ${s}`} onClick={() => edit({ subjects: v.subjects.filter((x) => x !== s) })}><Icon name="close" size={12} /></button></span>)}</div><div className="row"><input aria-label="New subject" value={word} maxLength={60} onChange={(e) => setWord(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addWord(); } }} /><Btn icon="plus" onClick={addWord} disabled={!word.trim() || v.subjects.length >= 8}>Add subject</Btn></div></div>
+        <label className="field"><span className="cap">Rights</span><textarea rows={2} maxLength={500} value={v.rights} onChange={(e) => edit({ rights: e.target.value })} required /></label>
         <p className="invalid" role="alert">{wrong}</p>
         <div className="row wrap"><Btn type="submit" kind={changed ? "solid" : "line"} disabled={!!wrong || !changed || save.isPending}>Save draft</Btn><Btn kind={draft && !changed ? "solid" : "line"} disabled={!draft || changed || publish.isPending} onClick={() => setConfirming(true)}>Publish to demo</Btn>{draft && <Btn kind="quiet" icon="trash" onClick={() => drop.mutate()}>Remove draft</Btn>}</div>{(changed || !draft) && <p className="hint">Save a draft before publishing.</p>}</form></section>
       <section><h2>Preview</h2><div className="preview"><ItemBody i={item} /><h3>{item.title}</h3><p>{v.description}</p><p>{v.subjects.map((s) => <span key={s} className="pill">{s}</span>)}</p><p className="hint">{v.rights}</p></div><details className="how"><summary>All 15 Dublin Core fields, with these edits</summary><DublinCore dc={{ ...item.dc, description: v.description, rights: v.rights, subject: v.subjects }} /></details><p><Link className="textlink" to={`/archive/${item.id}`}>See what readers see now</Link></p></section>
@@ -178,20 +187,20 @@ interface Ev { county: { name: string; now: { aapi: number; total: number; share
 
 function Requests() {
   const q = useWork(), c = q.data?.consultations[0];
-  return <Await q={q} what="requests">{c && <Consultation key={c.id} c={c} release={q.data!.release.release_no} refetch={() => void q.refetch()} />}</Await>;
+  return <Await q={q} what="requests">{c && <Consultation key={c.id} c={c} release={q.data!.release.release_no} refetch={q.refetch} />}</Await>;
 }
-function Consultation({ c, release, refetch }: { c: Consult; release: number; refetch: () => void }) {
-  const [status, setStatus] = useState(c.status), [note, setNote] = useState(c.note);
-  const save = useMutation({ mutationFn: () => api(`/api/staff/consultations/${c.id}`, { method: "PUT", body: { status, note } }), onSuccess: () => { refetch(); say("Request updated."); }, onError: (e) => say(message(e), true) });
+function Consultation({ c, release, refetch }: { c: Consult; release: number; refetch: () => Promise<unknown> }) {
+  const { v, changed, edit, stored } = useEdits({ status: c.status, note: c.note });
+  const save = useMutation({ mutationFn: (sent: typeof v) => api<Work>(`/api/staff/consultations/${c.id}`, { method: "PUT", body: sent }), onSuccess: async (w, sent) => { client.setQueryData(["/api/staff/workspace"], w); await refetch(); stored(sent); say("Request updated."); }, onError: (e) => say(message(e), true) });
   const e = useQuery(get<Ev>(`/api/atlas/evidence?county=${c.counties[0]}&compare=${c.counties[1]}&year=${c.year}`)), d = e.data, rows = d ? [d.county, ...(d.compare ? [d.compare] : [])] : [];
   const spec = complete({ year: c.year, counties: [...c.counties].sort(), match: { all: [{ field: "aapi", op: "eq", value: 1 }], any: [], none: [] }, measure: "rate" });
   return (
     <div className="editor"><section className="no-print"><h2>{c.id}</h2><SyntheticTag>Fictional request</SyntheticTag><dl className="facts wide"><div><dt>From</dt><dd>{c.partner}</dd></div><div><dt>Program</dt><dd>{c.program}</dd></div><div><dt>Owner</dt><dd>{c.owner}</dd></div></dl><blockquote>{c.question}</blockquote>
-      <form onSubmit={(x) => { x.preventDefault(); save.mutate(); }}><Select label="Status" value={status} options={["Open", "In progress", "Answered"].map((s) => ({ code: s, label: s }))} onPick={setStatus} /><label className="field"><span className="cap">Note</span><textarea rows={4} maxLength={2000} value={note} onChange={(x) => setNote(x.target.value)} /></label><div className="row wrap"><Btn kind="solid" type="submit" disabled={save.isPending || (status === c.status && note === c.note)}>Save</Btn><Link className="btn line" to={`/explore?county=${c.counties[0]}&compare=${c.counties[1]}&year=${c.year}&layer=counties&metric=share`}>Open the comparison</Link><Link className="btn line" to={analyzeLink(spec)}>Open in Analyze</Link></div><p className="hint">Nothing is sent. This demo has no way to contact anyone.</p></form></section>
+      <form onSubmit={(x) => { x.preventDefault(); save.mutate(v); }}><Select label="Status" value={v.status} options={["Open", "In progress", "Answered"].map((s) => ({ code: s, label: s }))} onPick={(status) => edit({ status })} /><label className="field"><span className="cap">Private note</span><textarea rows={4} maxLength={2000} value={v.note} onChange={(x) => edit({ note: x.target.value })} aria-describedby="private" /></label><p className="hint" id="private">The partner doesn’t see this note.</p><div className="row wrap"><Btn kind="solid" type="submit" disabled={save.isPending || !changed}>Save</Btn><Link className="btn line" to={`/explore?county=${c.counties[0]}&compare=${c.counties[1]}&year=${c.year}&layer=counties&metric=share`}>Open the comparison</Link><Link className="btn line" to={analyzeLink(spec)}>Open in Analyze</Link></div><p className="hint">Nothing is sent. This demo has no way to contact anyone.</p></form></section>
       <section className="response"><div className="row between no-print"><h2>Response to print</h2><Btn icon="print" onClick={() => print()}>Print</Btn></div>
         <Await q={e} what="the response">{d && <article><h3>{rows.map((r) => r.name).join(" and ")}, {c.year}</h3><p>{d.sentence}</p><Bars percent compare={rows[1]?.name} caption="Share by county" bars={rows.map((r) => ({ id: r.name, label: r.name, value: r.now.share, text: pct(r.now.share) }))} />
-          <table className="tight"><caption>Sample AAPI share of residents, {c.year}</caption><thead><tr><th scope="col">County</th><th scope="col">In the group</th><th scope="col">All residents</th><th scope="col">Share</th></tr></thead><tbody>{rows.map((r) => <tr key={r.name}><th scope="row">{r.name}</th><td>{num(r.now.aapi)}</td><td>{num(r.now.total)}</td><td>{pct(r.now.share)}</td></tr>)}</tbody></table>
-          <p><b>Denominator.</b> {d.formula}. Each county is divided by its own residents, so the two shares don’t add up to anything.</p><p><b>Caution.</b> These figures describe whole counties. They say nothing about one neighborhood or person.</p>{note && <p><b>Note.</b> {note}</p>}<p className="hint">Data release {release}. {DISCLOSURE} Independent demo.</p></article>}</Await></section></div>
+          <div className="scroll" tabIndex={0} role="region" aria-label="County figures"><table className="tight"><caption>Sample AAPI share of residents, {c.year}</caption><thead><tr><th scope="col">County</th><th scope="col">In the group</th><th scope="col">All residents</th><th scope="col">Share</th></tr></thead><tbody>{rows.map((r) => <tr key={r.name}><th scope="row">{r.name}</th><td>{num(r.now.aapi)}</td><td>{num(r.now.total)}</td><td>{pct(r.now.share)}</td></tr>)}</tbody></table></div>
+          <p><b>Denominator.</b> {d.formula}. Each county is divided by its own residents, so the two shares don’t add up to anything.</p><p><b>Caution.</b> These figures describe whole counties. They say nothing about one neighborhood or person.</p><p className="hint">Data release {release}. {DISCLOSURE} Independent demo.</p></article>}</Await></section></div>
   );
 }
 function Milestones() {

@@ -6,6 +6,8 @@ import json
 import random
 import re
 import sqlite3
+import unicodedata
+from hashlib import sha256
 from pathlib import Path
 
 from .config import ROOT
@@ -300,15 +302,21 @@ def build_archive(db: sqlite3.Connection) -> None:
     reindex(db)
 
 
+def same_name(label: str) -> str:
+    """Equal for one name in another case, or typed with separate accent or letter parts."""
+    return unicodedata.normalize("NFC", label).lower()
+
+
 def link_subjects(db: sqlite3.Connection, item_id: str, labels: list[str]) -> None:
-    """Replace an item's subjects. Labels match without regard to case, so no duplicates appear."""
+    """Replace an item's subjects. The same name is always the same subject, so no duplicates appear."""
     db.execute("DELETE FROM item_subject WHERE item_id=?", (item_id,))
+    known = {same_name(label): sid for sid, label in db.execute("SELECT subject_id,label FROM subject")}
     for label in labels:
-        row = db.execute("SELECT subject_id FROM subject WHERE label=?", (label,)).fetchone()
-        if row is None:
-            sid = slug(label) or "subject"
-            if db.execute("SELECT 1 FROM subject WHERE subject_id=?", (sid,)).fetchone() or sid == "subject":
-                sid = f"{sid}-{db.execute('SELECT COUNT(*) FROM subject').fetchone()[0] + 1}"
-            db.execute("INSERT INTO subject VALUES(?,?)", (sid, label))
-            row = (sid,)
-        db.execute("INSERT OR IGNORE INTO item_subject VALUES(?,?)", (item_id, row[0]))
+        name = same_name(label)
+        if name not in known:
+            # A name in another script has no plain id, and two names can share one. A hash of the name is stable and free.
+            mark, used = sha256(name.encode()).hexdigest(), set(known.values())
+            ids = (slug(label), *(f"subject-{mark[:n]}" for n in (8, 16, 64)))
+            known[name] = next(sid for sid in ids if sid and sid not in used)
+            db.execute("INSERT INTO subject VALUES(?,?)", (known[name], unicodedata.normalize("NFC", label)))
+        db.execute("INSERT OR IGNORE INTO item_subject VALUES(?,?)", (item_id, known[name]))
