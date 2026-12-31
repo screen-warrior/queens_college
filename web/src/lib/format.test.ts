@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { day, signed } from "./format";
+import { day, moved, signed } from "./format";
 import { niceMax, percentMax, topOf } from "./scale";
 
 describe("dates", () => {
@@ -16,6 +16,10 @@ describe("differences", () => {
     expect(signed(-0.001, 2)).toBe("0.00");
     expect(signed(0.04)).toBe("0.0");
     expect([signed(-0.06), signed(0.5), signed(-12000, 0)]).toEqual(["−0.1", "+0.5", "−12000"]);
+  });
+  it("turn into words that never say 0.0", () => {
+    expect([moved(0.97, " percentage points"), moved(-1.24, "%"), moved(0, "%")]).toEqual(["rose by 1.0 percentage points", "fell by 1.2%", "stayed the same"]);
+    expect([moved(0.04, "%"), moved(-0.04, "%")]).toEqual(["rose by less than 0.1%", "fell by less than 0.1%"]);
   });
 });
 

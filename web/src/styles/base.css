@@ -4,7 +4,7 @@
   --r: 4px; --page: 1440px; --gut: clamp(1rem, 3vw, 2.5rem); --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 *, *::before, *::after { box-sizing: border-box; }
-html { scroll-padding-top: 5.5rem; -webkit-text-size-adjust: 100%; }
+html { scroll-padding-top: 7rem; -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--white); color: var(--black); font: 1rem/1.55 var(--font); }
 td, .facts dd, .bar-value, .readout, .tiles b { font-variant-numeric: tabular-nums; }
 table + .row, table + .btn, .scroll + .btn, .bars + p, .btn + .hint, .figure + p, table + p, .facts + .field, .facts + p, ul + .hint, .row + .hint { margin-top: 0.8rem; }
@@ -77,7 +77,7 @@ table { border-collapse: collapse; width: 100%; font-size: 0.9375rem; } caption 
 .page { max-width: var(--page); margin: 0 auto; padding: 2rem var(--gut); } .page.narrow { max-width: 44rem; } .prose > :is(h2) { margin-top: 2rem; } .prose > ul { padding-left: 1.2rem; max-width: 72ch; } .prose > ul li { margin-bottom: 0.4rem; } .prose { max-width: 60rem; }
 
 @media (max-width: 1080px) {
-  .burger { display: inline-flex; } .only-wide { display: none; } .only-small { display: block; } .btn.only-small { display: inline-flex; }
+  .burger { display: inline-flex; order: 1; } .only-wide { display: none; } .only-small { display: block; } .btn.only-small { display: inline-flex; }
   .top nav { display: none; position: absolute; left: 0; right: 0; top: 100%; background: #fff; border-bottom: 2px solid #000; padding: 0.5rem var(--gut) 1rem; flex-direction: column; align-items: stretch; box-shadow: 0 20px 30px rgb(0 0 0 / 0.12); } .top nav.open { display: flex; } .top nav a { padding: 0.8rem 0.2rem; border-bottom: 1px solid var(--rule); font-size: 1.0625rem; } .top nav a.active { box-shadow: inset 4px 0 0 var(--red); padding-left: 0.9rem; border-color: var(--rule); }
 }
 @media (max-width: 640px) { .foot { grid-template-columns: 1fr; } .find { font-size: 0; gap: 0; } .find { padding: 0; width: 2.75rem; } .row.end .btn { flex: 1; } .facts.wide > div { flex-direction: column; gap: 0.1rem; } .facts.wide dt { flex: none; } .field select { max-width: 100%; } }
@@ -86,7 +86,9 @@ html[data-still] *, html[data-still] *::before, html[data-still] *::after { anim
 @media (forced-colors: active) { .bar-fill, .col-fill, .stack i { forced-color-adjust: none; } }
 
 @media print {
-  .top, .foot, .toast, .skip, .btn, .no-print, .seg-wrap, .seg, .tabs, .filters, .menu, .bars > .textlink, details:not([open]), .map-tools, .layers, .pager, .check, .slider, .timeline { display: none !important; }
+  .top-in, .foot, .toast, .skip, .btn, .no-print, .seg-wrap, .seg, .tabs, .filters, .menu, .bars > .textlink, details:not([open]), .map-tools, .layers, .pager, .check, .slider, .timeline { display: none !important; }
   .print-only { display: block; } body { font-size: 10.5pt; } .page { padding: 0; max-width: none; } a, .textlink { color: #000; text-decoration: none; } .scroll { max-height: none; overflow: visible; } thead { display: table-header-group; } tr, figure, .legend, .bars li { break-inside: avoid; } h2, h3 { break-after: avoid; } * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-  @page { margin: 15mm; }
+  /* Every sheet names the data in its margin. The line above the first one stays for browsers that can’t do that, and for prints without margins. */
+  .top { position: static; border: 0; } .disclose { background: none; color: #000; text-align: left; font-size: 8pt; line-height: 1.2; padding: 0 0 0.35rem; }
+  @page { margin: 10mm 15mm 15mm; @bottom-center { content: "Synthetic data. Every observation, person and result is fictional."; font: 600 8pt "Public Sans Variable", "Segoe UI", Arial, sans-serif; vertical-align: top; padding-top: 3mm; } }
 }

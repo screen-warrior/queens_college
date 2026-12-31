@@ -32,6 +32,14 @@ def state_series(db) -> list[dict]:
     ]
 
 
+def moved(by: float, unit: str = "") -> str:
+    """A change in words. One too small to show isn't called 0.0, and no change at all says so."""
+    if not by:
+        return "stayed the same"
+    size = f"{abs(by):.1f}" if unit else f"{abs(by):,}"
+    return f"{'rose' if by > 0 else 'fell'} by {'less than 0.1' if size == '0.0' else size}{unit}"
+
+
 @router.get("/api/health")
 def health(request: Request):
     with reading(cfg(request).db) as db:
@@ -224,11 +232,16 @@ def report(request: Request, start: Year = "2020", end: Year = "2024", spotlight
             v = regions.setdefault(r["region"], [0, 0])
             v[0] += r["a1"]
             v[1] += r["t1"]
-        up, moved = sum(r["points"] > 0 for r in rows), s1["share"] - s0["share"]
+        up, points = sum(r["points"] > 0 for r in rows), s1["share"] - s0["share"]
         summary = [
             f"In the {b} sample, {s1['aapi']:,} of New York’s {s1['total']:,} residents are in the AAPI group. That is {s1['share']:.1f}% of the state.",
-            f"The share {'rose' if moved > 0 else 'fell'} by {abs(moved):.1f} percentage points from {a}, and the count {'rose' if s1['aapi'] > s0['aapi'] else 'fell'} by {abs(s1['aapi'] - s0['aapi']):,}. The share went up in {up} of 62 counties.",
-            f"{top['name']} County has the highest share, at {top['s1']:.1f}%. {most['name']} County added the most people, {most['added']:,}.",
+            f"The share {moved(points, ' percentage points')} {'from' if points else 'as in'} {a}, and the count {moved(s1['aapi'] - s0['aapi'])}. The share went up in {up} of 62 counties.",
+            f"{top['name']} County has the highest share, at {top['s1']:.1f}%. "
+            + (
+                f"{most['name']} County added the most people, {most['added']:,}."
+                if most["added"] > 0
+                else "No county added people."
+            ),
             f"Five counties ({', '.join(r['name'] for r in five[:-1])} and {five[-1]['name']}) hold {100 * sum(r['a1'] for r in five) / s1['aapi']:.0f}% of the statewide group.",
         ]
         ex = [
