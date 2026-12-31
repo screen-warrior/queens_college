@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from . import fields as F
-from .calibrate import largest_remainder, split_groups
+from .calibrate import largest_remainder, smallest, split_groups
 from .config import ROOT
 
 SEED = 60102
@@ -139,32 +139,31 @@ def scatter(
 # ---------- county controls and areas ----------
 
 
-def observations(rng: np.random.Generator) -> tuple[list[tuple[str, str]], dict[tuple[str, int], tuple[int, int, int]]]:
+def observations(rng: np.random.Generator) -> tuple[list[tuple[str, str]], dict[tuple[str, int], tuple[int, int]]]:
     with (ROOT / "fixtures" / "published-v1.csv").open(newline="", encoding="utf-8") as fh:
         rows = list(csv.DictReader(fh))
     counties = sorted({(r["county_fips"], r["county_name"]) for r in rows})
     seen = {(r["county_fips"], int(r["year"])): (int(r["total_residents"]), int(r["aapi_residents"])) for r in rows}
     if len(counties) != 62 or len(seen) != 186:
         raise ValueError("The county fixture must hold 62 counties and 186 rows")
-    out: dict[tuple[str, int], tuple[int, int, int]] = {}
     for fips, _ in counties:
-        size = rng.uniform(2.3, 2.75)
+        rng.uniform()  # not used, but drawn so that the figures after it stay the same
         total, aapi = seen[fips, 2020]
         share = aapi / total
         for year in (2018, 2016, 2014):
             total = round(total * rng.uniform(0.988, 1.001) / 100) * 100
             share *= rng.uniform(0.945, 0.992)
             seen[fips, year] = (total, round(total * share))
-        for year in F.YEARS:
-            t, a = seen[fips, year]
-            out[fips, year] = (t, a, round(t / size))
-    return counties, out
+    return counties, seen
 
 
 def build_areas(db: sqlite3.Connection, rng: np.random.Generator, features: list[dict], n_zones: int) -> None:
     counties, obs = observations(rng)
     db.executemany("INSERT INTO county VALUES(?,?,?,?)", [(f, n, ALIAS.get(f, ""), region_of(f)) for f, n in counties])
-    db.executemany("INSERT INTO observation VALUES(?,?,?,?,?)", [(f, y, *v) for (f, y), v in sorted(obs.items())])
+    db.executemany(
+        "INSERT INTO observation(county_fips,year,total_residents,aapi_residents) VALUES(?,?,?,?)",
+        [(f, y, *v) for (f, y), v in sorted(obs.items())],
+    )
     shape = {f["properties"]["fips"]: f["geometry"] for f in features}
     floor = max(4, n_zones // 250)
     pops = np.array([obs[f, 2024][0] for f, _ in counties])
@@ -182,10 +181,10 @@ def build_areas(db: sqlite3.Connection, rng: np.random.Generator, features: list
             ],
         )
         for year in F.YEARS:
-            t, a, h = obs[fips, year]
-            cols = (largest_remainder(a, aapi), largest_remainder(t - a, other), largest_remainder(h, other))
+            t, a = obs[fips, year]
+            cols = (largest_remainder(a, aapi), largest_remainder(t - a, other))
             db.executemany(
-                "INSERT INTO zone_year VALUES(?,?,?,?,?)",
+                "INSERT INTO zone_year(zone_no,year,n_aapi,n_other) VALUES(?,?,?,?)",
                 [(zone_no + i + 1, year, *(int(c[i]) for c in cols)) for i in range(n)],
             )
         zone_no += n
@@ -578,7 +577,7 @@ def snapshot(
             "home_language": d.where(language, everyone, 0.01),
             "education": edu_d,
             "employment": work_d,
-            "factor": rng.integers(60, 141, n),
+            "spare": rng.integers(60, 141, n),  # not used, but drawn so that the answers after it stay the same
         },
         "person_finance": {
             "earnings": adult_e,
@@ -645,18 +644,19 @@ def build_people(db: sqlite3.Connection, rng: np.random.Generator, persons: int,
     county_of = np.array([COUNTY_ORDER.index(r[2]) for r in zone_rows])
     base = np.array([o[3] for o in ORIGIN])
     tilt = rng.dirichlet(base / base.sum() * 26, 62)
-    counts = {(z, y): (a, o, h) for z, y, a, o, h in db.execute("SELECT * FROM zone_year")}
+    counts = {(z, y): (a, o) for z, y, a, o in db.execute("SELECT zone_no,year,n_aapi,n_other FROM zone_year")}
     hid = pid = 0
     quotas = largest_remainder(persons, np.ones(len(F.YEARS), dtype=int)).tolist()
     for year, quota in zip(F.YEARS, quotas, strict=True):
         ctl = np.array([counts[z + 1, year] for z in range(len(zone_rows))])
-        weights = ctl[:, :2].astype(float) + 1
+        weights = ctl.astype(float) + 1
         s = snapshot(rng, year, quota, weights, tilt, county_of)
         hh, pp = s["household"], s["person"]
         n, nh = len(pp["h"]), len(hh["zone_no"])
         zone_ix = hh["zone_no"] - 1
-        hw = split_groups(zone_ix, ctl[:, 2], hh["factor"])
-        pw = split_groups(zone_ix[pp["h"]] * 2 + pp["aapi"], ctl[:, [1, 0]].ravel(), pp["factor"])
+        del pp["spare"]
+        pw = split_groups(zone_ix[pp["h"]] * 2 + pp["aapi"], ctl[:, [1, 0]].ravel(), hh["factor"][pp["h"]])
+        hw = smallest(pp["h"], pw, nh)
         hids, pids = np.arange(hid + 1, hid + nh + 1), np.arange(pid + 1, pid + n + 1)
         db.execute("INSERT INTO snapshot VALUES(?,?,?,?,?)", (year, hid + 1, hid + nh, pid + 1, pid + n))
         load(db, "household", {"household_id": hids, "year": np.full(nh, year), **hh, "weight": hw})
@@ -675,7 +675,15 @@ def build_people(db: sqlite3.Connection, rng: np.random.Generator, persons: int,
             },
         )
         hid, pid = hid + nh, pid + n
+        homes = np.bincount(zone_ix, weights=hw, minlength=len(zone_rows)).astype(int)
+        db.executemany(
+            "UPDATE zone_year SET n_households=? WHERE zone_no=? AND year=?",
+            [(h, z, year) for z, h in enumerate(homes.tolist(), 1)],
+        )
         log(f"  {year}: {n:,} people in {nh:,} households")
+    db.execute(
+        "UPDATE observation SET total_households=(SELECT SUM(n_households) FROM zone_year y JOIN zone z USING(zone_no) WHERE z.county_fips=observation.county_fips AND y.year=observation.year)"
+    )
 
 
 def load(db: sqlite3.Connection, table: str, columns: dict[str, Array]) -> None:

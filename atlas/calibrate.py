@@ -35,13 +35,19 @@ def split_groups(group: Ints, totals: Ints, factors: Ints) -> Ints:
     return out
 
 
+def smallest(home: Ints, weights: Ints, homes: int) -> Ints:
+    """A household's weight is the smallest weight in it, so a count of households never exceeds the people in them."""
+    out = np.full(homes, np.iinfo(np.int64).max)
+    np.minimum.at(out, home, weights)
+    return out
+
+
 def recalibrate(db: sqlite3.Connection, pairs: Iterable[tuple[str, int]]) -> int:
-    """Refresh area totals and dependent weights for the given county-years. The caller owns the transaction."""
+    """Refresh area totals and every weight for the given county-years. The caller owns the transaction."""
     touched = 0
     for fips, year in sorted(set(pairs)):
-        total, aapi, homes = db.execute(
-            "SELECT total_residents,aapi_residents,total_households FROM observation WHERE county_fips=? AND year=?",
-            (fips, year),
+        total, aapi = db.execute(
+            "SELECT total_residents,aapi_residents FROM observation WHERE county_fips=? AND year=?", (fips, year)
         ).fetchone()
         zones = np.array(
             db.execute(
@@ -50,7 +56,36 @@ def recalibrate(db: sqlite3.Connection, pairs: Iterable[tuple[str, int]]) -> int
         )
         n_aapi = largest_remainder(aapi, zones[:, 1])
         n_other = largest_remainder(total - aapi, zones[:, 2])
-        n_homes = largest_remainder(homes, zones[:, 2])
+        homes = np.array(
+            db.execute(
+                "SELECT h.household_id,h.zone_no,h.factor,h.weight FROM household h JOIN zone z USING(zone_no) WHERE h.year=? AND z.county_fips=? ORDER BY h.household_id",
+                (year, fips),
+            ).fetchall()
+        )
+        people = np.array(
+            db.execute(
+                """SELECT p.person_id,p.household_id,p.aapi,p.weight FROM zone z CROSS JOIN household h ON h.year=? AND h.zone_no=z.zone_no
+               CROSS JOIN person p ON p.household_id=h.household_id WHERE z.county_fips=?""",
+                (year, fips),
+            ).fetchall()
+        )
+        # Everyone in a household shares its factor. The generator does the same.
+        home = np.searchsorted(homes[:, 0], people[:, 1])
+        area = np.searchsorted(zones[:, 0], homes[:, 1])
+        slot = area[home] * 2 + people[:, 2]
+        weights = split_groups(slot, np.column_stack([n_other, n_aapi]).ravel(), homes[home, 2])
+        changed = weights != people[:, 3]
+        db.executemany(
+            "UPDATE person SET weight=? WHERE person_id=?",
+            zip(weights[changed].tolist(), people[changed, 0].tolist(), strict=True),
+        )
+        home_weights = smallest(home, weights, len(homes))
+        moved = home_weights != homes[:, 3]
+        db.executemany(
+            "UPDATE household SET weight=? WHERE household_id=?",
+            zip(home_weights[moved].tolist(), homes[moved, 0].tolist(), strict=True),
+        )
+        n_homes = np.bincount(area, weights=home_weights, minlength=len(zones)).astype(int)
         db.executemany(
             "REPLACE INTO zone_year VALUES(?,?,?,?,?)",
             zip(
@@ -62,32 +97,8 @@ def recalibrate(db: sqlite3.Connection, pairs: Iterable[tuple[str, int]]) -> int
                 strict=True,
             ),
         )
-        index = {int(z): i for i, z in enumerate(zones[:, 0])}
-        people = np.array(
-            db.execute(
-                """SELECT p.person_id,h.zone_no,p.aapi,p.factor,p.weight FROM zone z CROSS JOIN household h ON h.year=? AND h.zone_no=z.zone_no
-               CROSS JOIN person p ON p.household_id=h.household_id WHERE z.county_fips=?""",
-                (year, fips),
-            ).fetchall()
-        )
-        slot = np.array([index[z] for z in people[:, 1].tolist()]) * 2 + people[:, 2]
-        weights = split_groups(slot, np.column_stack([n_other, n_aapi]).ravel(), people[:, 3])
-        changed = weights != people[:, 4]
-        db.executemany(
-            "UPDATE person SET weight=? WHERE person_id=?",
-            zip(weights[changed].tolist(), people[changed, 0].tolist(), strict=True),
-        )
-        rows = np.array(
-            db.execute(
-                "SELECT h.household_id,h.zone_no,h.factor,h.weight FROM household h JOIN zone z USING(zone_no) WHERE h.year=? AND z.county_fips=?",
-                (year, fips),
-            ).fetchall()
-        )
-        weights = split_groups(np.array([index[z] for z in rows[:, 1].tolist()]), n_homes, rows[:, 2])
-        moved = weights != rows[:, 3]
-        db.executemany(
-            "UPDATE household SET weight=? WHERE household_id=?",
-            zip(weights[moved].tolist(), rows[moved, 0].tolist(), strict=True),
+        db.execute(
+            "UPDATE observation SET total_households=? WHERE county_fips=? AND year=?", (int(n_homes.sum()), fips, year)
         )
         touched += int(changed.sum() + moved.sum())
     return touched

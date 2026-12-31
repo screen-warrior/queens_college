@@ -128,7 +128,7 @@ def build(folder: Path, size: str = "full", log=print) -> dict:
             "calculated": sum(f.stage == 3 for f in F.FIELDS),
             "total": len(F.FIELDS),
         },
-        "units": "People carry person weights. Households carry separate household weights set to their own control totals.",
+        "units": "People carry person weights. A household carries the smallest weight among its members.",
         "boundaries": "us-atlas 3.0.1, counties-10m. 2017 Census cartographic boundaries. ISC license.",
         "missing": "NULL inside a field’s coverage is unknown. NULL outside it is not applicable.",
         "money": "Invented dollars. Values in different snapshots are not adjusted for inflation.",

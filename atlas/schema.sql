@@ -7,7 +7,7 @@ CREATE TABLE observation(
   county_fips TEXT NOT NULL REFERENCES county(fips), year INTEGER NOT NULL,
   total_residents INTEGER NOT NULL CHECK(total_residents>0),
   aapi_residents INTEGER NOT NULL CHECK(aapi_residents BETWEEN 0 AND total_residents),
-  total_households INTEGER NOT NULL CHECK(total_households>0),
+  total_households INTEGER NOT NULL DEFAULT 0 CHECK(total_households>=0),
   PRIMARY KEY(county_fips,year)) WITHOUT ROWID;
 CREATE TABLE zone(
   zone_no INTEGER PRIMARY KEY, zone_id TEXT NOT NULL UNIQUE, county_fips TEXT NOT NULL REFERENCES county(fips),
@@ -16,7 +16,7 @@ CREATE TABLE zone(
 CREATE INDEX zone_county ON zone(county_fips);
 CREATE TABLE zone_year(
   zone_no INTEGER NOT NULL REFERENCES zone(zone_no), year INTEGER NOT NULL,
-  n_aapi INTEGER NOT NULL, n_other INTEGER NOT NULL, n_households INTEGER NOT NULL, PRIMARY KEY(zone_no,year)) WITHOUT ROWID;
+  n_aapi INTEGER NOT NULL, n_other INTEGER NOT NULL, n_households INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(zone_no,year)) WITHOUT ROWID;
 
 CREATE TABLE birthplace(code TEXT PRIMARY KEY, label TEXT NOT NULL UNIQUE);
 CREATE TABLE ancestry(code TEXT PRIMARY KEY, label TEXT NOT NULL UNIQUE);
@@ -40,7 +40,7 @@ CREATE TABLE person(
   relationship TEXT NOT NULL, age INTEGER NOT NULL CHECK(typeof(age)='integer' AND age BETWEEN 0 AND 110),
   aapi INTEGER NOT NULL CHECK(aapi IN(0,1)), birth TEXT NOT NULL REFERENCES birthplace(code),
   home_language TEXT REFERENCES language(code), education TEXT REFERENCES education(code), employment TEXT REFERENCES employment(code),
-  factor INTEGER NOT NULL, weight INTEGER NOT NULL DEFAULT 0);
+  weight INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE person_finance(
   person_id INTEGER PRIMARY KEY REFERENCES person(person_id), earnings INTEGER, personal_income INTEGER, annual_wages INTEGER,
   self_employment_income INTEGER, poverty_ratio_pct INTEGER);

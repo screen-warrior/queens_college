@@ -58,11 +58,22 @@ def test_weights_add_up_by_area_and_county(db):
         WHERE a<>aapi_residents OR a+b<>total_residents OR h<>total_households""").fetchall()
 
 
-def test_household_total_is_its_own_control(db):
+def test_household_weights_fit_the_people_in_them(db):
+    """Otherwise a question could find more households than people, which happened before this rule."""
+    assert not db.execute(
+        "SELECT 1 FROM household h JOIN (SELECT household_id,MIN(weight) w FROM person GROUP BY 1) p USING(household_id) WHERE h.weight<>p.w"
+    ).fetchall()
     homes, people = db.execute(
         "SELECT SUM(total_households),SUM(total_residents) FROM observation WHERE year=2024"
     ).fetchone()
-    assert 2.2 < people / homes < 2.8
+    assert 2.2 < people / homes < 3.2
+    alone = "FROM person p JOIN household h USING(household_id) WHERE h.year=2024 AND h.household_size=1"
+    assert one(db, f"SELECT SUM(p.weight) {alone}") == one(db, f"SELECT SUM(h.weight) {alone}")
+    # The two don't multiply out exactly, because AAPI and other members of one household can weigh differently.
+    for size, people, homes in db.execute(
+        "SELECT h.household_size,SUM(p.weight),(SELECT SUM(weight) FROM household x WHERE x.year=2024 AND x.household_size=h.household_size) FROM person p JOIN household h USING(household_id) WHERE h.year=2024 GROUP BY 1 HAVING COUNT(DISTINCT h.household_id)>100"
+    ).fetchall():
+        assert size <= people / homes < size * 1.15
 
 
 def test_rosters_are_consistent(db):

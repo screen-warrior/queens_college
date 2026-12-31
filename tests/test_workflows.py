@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import sqlite3
 
 from conftest import ORIGIN, WRITE
 
@@ -77,6 +78,24 @@ def test_publish_reaches_every_view(web, ask):
     assert ask(**KR, measure="count")["total"]["matched"] != kr["total"]["matched"]
     again = publish(web).json()
     assert again["changed"] == 0 and again["release"]["release_no"] == 2 and len(again["history"]) == 2
+
+
+def test_household_weights_follow_a_publication(web, ask, tmp_path):
+    aapi = {"all": [{"field": "aapi", "op": "eq", "value": 1}]}
+    homes = lambda: ask(unit="households", match=aapi, measure="count", counties=["36081"])["total"]["matched"]  # noqa: E731
+    before = homes()
+    publish(web)
+    db = sqlite3.connect(tmp_path / "atlas.sqlite")
+    assert not db.execute(
+        "SELECT 1 FROM household h JOIN (SELECT household_id,MIN(weight) w FROM person GROUP BY 1) p USING(household_id) WHERE h.weight<>p.w LIMIT 1"
+    ).fetchone()
+    total, stored = db.execute(
+        "SELECT (SELECT SUM(h.weight) FROM household h JOIN zone z USING(zone_no) WHERE z.county_fips='36081' AND h.year=2024),(SELECT total_households FROM observation WHERE county_fips='36081' AND year=2024)"
+    ).fetchone()
+    db.close()
+    assert total == stored and before < homes() < before * 1.05
+    post(web, "/api/staff/reset", {"confirm": True})
+    assert homes() == before
 
 
 def test_reset_restores_everything_and_can_repeat(web, ask):

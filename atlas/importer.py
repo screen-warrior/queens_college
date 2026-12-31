@@ -136,17 +136,10 @@ def publish(db: sqlite3.Connection, report: dict, note: str) -> dict:
     changes = preview(db, report)["changes"]
     if not changes:
         return {"changed": 0, "release": db.execute("SELECT release_no FROM release_info").fetchone()[0]}
-    # Household totals follow residents. This update changes no resident totals, so they stay the same here.
-    for c in changes:
-        homes = db.execute(
-            "SELECT total_households,total_residents FROM observation WHERE county_fips=? AND year=?",
-            (c["fips"], c["year"]),
-        ).fetchone()
-        count = homes[0] if homes[1] == c["after"]["total"] else round(homes[0] * c["after"]["total"] / homes[1])
-        db.execute(
-            "UPDATE observation SET total_residents=?,aapi_residents=?,total_households=? WHERE county_fips=? AND year=?",
-            (c["after"]["total"], c["after"]["aapi"], count, c["fips"], c["year"]),
-        )
+    db.executemany(
+        "UPDATE observation SET total_residents=?,aapi_residents=? WHERE county_fips=? AND year=?",
+        [(c["after"]["total"], c["after"]["aapi"], c["fips"], c["year"]) for c in changes],
+    )
     recalibrate(db, [(c["fips"], c["year"]) for c in changes])
     verify(db)
     db.execute("UPDATE release_info SET release_no=release_no+1,revision=revision+1,digest=?", (digest(db),))

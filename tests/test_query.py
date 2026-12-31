@@ -143,6 +143,32 @@ def test_household_counts_once(ask, db):
     assert two  # households with two qualifying members exist, so the equality above proves single counting
 
 
+def fewer_households_than_people(ask, match):
+    people, homes = (
+        {r["g0"]: r["matched"] for r in ask(unit=u, match=match, measure="count", row="county")["rows"]}
+        for u in ("people", "households")
+    )
+    return all((homes.get(c) or 0) <= n for c, n in people.items()) and sum(homes.values()) > 0
+
+
+GROUPS = {
+    "korea-20-25": [
+        {"field": "birth", "op": "eq", "value": "KR"},
+        {"field": "age", "op": "between", "value": [20, 25]},
+    ],
+    "aapi": [{"field": "aapi", "op": "eq", "value": 1}],
+    "one-age": [{"field": "age", "op": "eq", "value": 34}],
+    "one-per-household": [{"field": "relationship_to_reference", "op": "eq", "value": "reference"}],
+    "earners": [{"field": "earnings", "op": "gte", "value": 50000}],
+    "language": [{"field": "home_language", "op": "eq", "value": "zh"}, {"field": "age", "op": "gte", "value": 65}],
+}
+
+
+@pytest.mark.parametrize("rules", GROUPS.values(), ids=GROUPS)
+def test_households_never_outnumber_the_people_in_them(ask, rules):
+    assert fewer_households_than_people(ask, {"all": rules})
+
+
 def test_same_member_must_meet_both_conditions(ask, db):
     r = ask(
         unit="households",
