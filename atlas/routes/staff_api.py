@@ -9,14 +9,14 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..archive_build import link_subjects
+from ..archive_build import link_subjects, same_name
 from ..build import MUTABLE
 from ..calibrate import recalibrate
 from ..config import ROOT
 from ..db import connect, reading, release, writing
 from ..fields import BY_KEY
 from ..importer import clean, now, preview, publish, verify
-from ..query import Compiler, Spec
+from ..query import Compiler, Group, Leaf, Spec, say_group
 from ..search import reindex
 from .archive_api import full_item
 from .common import cfg, csv_file, missing
@@ -225,12 +225,54 @@ def census(request: Request):
 
 # ---------- inspectors ----------
 
+ANCESTRIES = "(SELECT group_concat(a.label,', ') FROM person_ancestry j JOIN ancestry a ON a.code=j.ancestry_code WHERE j.person_id=p.person_id)"
+
 
 class Inspect(Strict):
     spec: Spec
     group: Literal["match", "base"] = "match"
     page: int = Field(1, ge=1, le=100000)
     size: int = Field(25, ge=5, le=100)
+
+
+def member_rules(
+    db: sqlite3.Connection, spec: Spec, group: str, homes: list[int], names: dict[str, str]
+) -> dict[int, list[dict]]:
+    """What a household question asks of members, in words, with the members who meet it when one is enough."""
+    personal = lambda n: any(BY_KEY[x.field].unit == "person" for x in ([n] if isinstance(n, Leaf) else n.leaves()))  # noqa: E731
+    parts: list[tuple[str, Group]] = []
+    for g in (spec.base, spec.match) if group == "match" else (spec.base,):  # split as in Compiler._shelf
+        same = Group(
+            all=[n for n in g.all if isinstance(n, Leaf) and personal(n)],
+            any=g.any if any(personal(n) for n in g.any) else [],
+        )
+        parts += [(spec.member, n) for n in (same, *g.all) if isinstance(n, Group) and personal(n)]
+        parts += [("none", n if isinstance(n, Group) else Group(all=[n])) for n in g.none if personal(n)]
+    c, met = Compiler(spec, db), {h: [[] for _ in parts] for h in homes}
+    tests = "".join(f",{c._group(g)}" for _, g in parts)
+    for h, member, *answers in db.execute(
+        f"""SELECT p.household_id,p.member_no{tests} FROM person p JOIN household h USING(household_id) JOIN household_detail hd USING(household_id) JOIN zone z USING(zone_no)
+        JOIN person_finance f USING(person_id) JOIN person_detail d USING(person_id) WHERE p.household_id IN ({",".join("?" * len(homes))}) ORDER BY 1,2""",
+        [*c.args, *homes],
+    ):
+        for found, yes in zip(met[h], answers, strict=True):
+            found += [member] if yes else []
+
+    def who(rule: str, found: list[int]) -> str:
+        if rule == "any" and found:
+            *rest, last = found
+            return f"Members {', '.join(map(str, rest))} and {last} meet" if rest else f"Member {last} meets"
+        return {
+            "any": "A member meets",
+            "all": "Every applicable member meets",
+            "reference": "The reference person meets",
+            "none": "No member meets",
+        }[rule]
+
+    return {
+        h: [{"label": who(rule, f), "value": say_group(g, names)} for (rule, g), f in zip(parts, found, strict=True)]
+        for h, found in met.items()
+    }
 
 
 @router.post("/inspect")
@@ -251,16 +293,13 @@ def inspect(request: Request, body: Inspect):
             )
         ]
         asked = [
-            BY_KEY[k]
-            for k in dict.fromkeys(x.field for x in spec.leaves())
-            if BY_KEY[k].sql and (people or BY_KEY[k].unit != "person")
+            BY_KEY[k] for k in dict.fromkeys(x.field for x in spec.leaves()) if people or BY_KEY[k].unit != "person"
         ]
-        extra = "".join(f",{f.sql} AS q{i}" for i, f in enumerate(asked))
+        extra = "".join(f",{f.sql or ANCESTRIES} AS q{i}" for i, f in enumerate(asked))
         marks = ",".join("?" * len(ids))
         if people:
             rows = db.execute(
-                f"""SELECT 'DEMO-P'||printf('%07d',p.person_id) AS id,p.age,h.year,c.name AS county,bp.label AS birthplace,
-                (SELECT group_concat(a.label,', ') FROM person_ancestry j JOIN ancestry a ON a.code=j.ancestry_code WHERE j.person_id=p.person_id) AS ancestry,
+                f"""SELECT 'DEMO-P'||printf('%07d',p.person_id) AS id,p.age,h.year,c.name AS county,bp.label AS birthplace,{ANCESTRIES} AS ancestry,
                 f.earnings,f.personal_income,h.household_income,p.employment,p.weight,h.household_id{extra} FROM person p JOIN household h USING(household_id) JOIN household_detail hd USING(household_id) JOIN zone z USING(zone_no)
                 JOIN county c ON c.fips=z.county_fips JOIN birthplace bp ON bp.code=p.birth JOIN person_finance f USING(person_id) JOIN person_detail d USING(person_id) WHERE p.person_id IN ({marks}) ORDER BY p.person_id""",
                 ids,
@@ -272,6 +311,7 @@ def inspect(request: Request, body: Inspect):
                 ids,
             )
         names = dict(db.execute("SELECT fips,name FROM county").fetchall())
+        met = {} if people else member_rules(db, spec, body.group, ids, names)
         out = []
         for r in rows:
             d = dict(r)
@@ -285,7 +325,7 @@ def inspect(request: Request, body: Inspect):
                     else f.label_of(v),
                 }
                 for i, f in enumerate(asked)
-            ]
+            ] + met.get(d["household_id"], [])
             for k in ("employment", "tenure", "household_type"):
                 if k in d:
                     d[k] = (
@@ -338,8 +378,8 @@ class Draft(Strict):
 def tidy(d: Draft) -> dict:
     subjects, seen = [], set()
     for s in (" ".join(x.split()) for x in d.subjects):
-        if s and s.lower() not in seen:
-            seen.add(s.lower())
+        if s and same_name(s) not in seen:
+            seen.add(same_name(s))
             subjects.append(s)
     if not d.description.strip() or not d.rights.strip() or not subjects:
         raise HTTPException(422, "Description, rights and at least one subject are required.")
@@ -360,11 +400,11 @@ def drafts(request: Request):
 
 @router.put("/drafts/{item_id}")
 def save_draft(request: Request, item_id: str, body: Draft):
-    payload = tidy(body)
+    payload, at = tidy(body), now()
     with writing(cfg(request).db) as db:
         full_item(db, item_id)
-        db.execute("REPLACE INTO item_draft VALUES(?,?,?)", (item_id, json.dumps(payload, ensure_ascii=False), now()))
-        return {"id": item_id, **payload}
+        db.execute("REPLACE INTO item_draft VALUES(?,?,?)", (item_id, json.dumps(payload, ensure_ascii=False), at))
+        return {"id": item_id, "saved_at": at, **payload}
 
 
 @router.delete("/drafts/{item_id}")

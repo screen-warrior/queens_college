@@ -6,6 +6,7 @@ import csv
 import io
 import json
 import sqlite3
+import unicodedata
 
 from conftest import ORIGIN, WRITE
 
@@ -244,6 +245,53 @@ def test_draft_stays_private_until_published(web):
         assert post(web, url, bad, "PUT").status_code == 422
 
 
+def test_saving_and_publishing_answer_with_what_is_stored(web):
+    """The staff pages show these answers at once, so a reload must bring the same."""
+    url, now = "/api/staff/drafts/DEMO-003", lambda path: web.get(path).json()
+    draft = {"description": " A sample handbill. ", "rights": "r", "subjects": ["Zines", "community  events"]}
+    saved = post(web, url, draft, "PUT").json()
+    assert now("/api/staff/drafts")["drafts"] == [saved] and saved["description"] == "A sample handbill."
+    done = post(web, f"{url}/publish", {"confirm": True}).json()
+    assert now("/api/archive/DEMO-003") == done and done["dc"]["subject"] == ["Community events", "Zines"]
+    asked = post(web, "/api/staff/consultations/CR-07", {"status": "Answered", "note": " Sent. "}, "PUT").json()
+    assert now("/api/staff/workspace") == asked and asked["consultations"][0]["status"] == "Answered"
+
+
+def test_the_largest_draft_fits(web):
+    """The form allows 2,000 and 500 characters and eight subjects of 60. Escaped symbols take the most room."""
+    draft = {"description": "🏮" * 2000, "rights": "🏮" * 500, "subjects": [chr(0x1F3EE + n) * 60 for n in range(8)]}
+    head = {**WRITE, "Content-Type": "application/json"}
+    r = web.put("/api/staff/drafts/DEMO-003", content=json.dumps(draft).encode(), headers=head)
+    assert r.status_code == 200 and r.json().items() >= draft.items()
+
+
+def test_every_name_is_its_own_subject(web):
+    """Names in other scripts have no plain id, and names that differ in accents or punctuation share one."""
+
+    def add(number, name):
+        url = f"/api/staff/drafts/DEMO-{number:03}"
+        post(web, url, {"description": "d", "rights": "r", "subjects": [name]}, "PUT")
+        r = post(web, f"{url}/publish", {"confirm": True})
+        assert r.status_code == 200, (name, r.text)
+        (subject,) = r.json()["subjects"]
+        return subject
+
+    names = ["서예", "다도", "আলপনা", "নকশি কাঁথা", "书法", "剪纸", "Lê", "Lé", "Arts & crafts", "Arts, crafts", "!!!"]
+    made = {name: add(n, name) for n, name in enumerate(names, 1)}
+    assert [s["label"] for s in made.values()] == names and len({s["id"] for s in made.values()}) == len(names)
+    for n, (name, s) in enumerate(made.items(), 1):
+        page = web.get(f"/api/connections/subject:{s['id']}").json()
+        assert page["node"]["title"] == name and [x["id"] for x in page["neighbors"]] == [f"item:DEMO-{n:03}"]
+    # Another case, or accents and letters typed in separate parts, is still the same name.
+    parts = lambda name: unicodedata.normalize("NFD", name)  # noqa: E731
+    for name, other in (("서예", parts("서예")), ("Lê", parts("LÊ")), ("Lé", "LÉ"), ("Arts & crafts", "arts & CRAFTS")):
+        assert other != name and add(20, other) == made[name]
+    # An id made from the name stays the same after a reset, in any order.
+    post(web, "/api/staff/reset", {"confirm": True})
+    for n, name in enumerate(reversed(names[:6]), 1):
+        assert add(n, name) == made[name]
+
+
 def test_non_latin_subject(web):
     url = "/api/staff/drafts/DEMO-003"
     post(web, url, {"description": "d", "rights": "r", "subjects": ["한글"]}, "PUT")
@@ -284,6 +332,48 @@ def test_inspectors_match_the_analysis(web, ask):
     assert any(
         m["age"] >= 65 for m in web.get(f"/api/staff/households/{h['rows'][0]['household_id']}").json()["members"]
     )
+
+
+def test_household_rules_name_the_members_who_meet_them(web):
+    rule = lambda field, op, value: {"field": field, "op": op, "value": value}  # noqa: E731
+    old, korean, renter = rule("age", "gte", 65), rule("home_language", "eq", "ko"), rule("tenure", "eq", "rent")
+    chinese, child = rule("home_language", "eq", "zh"), rule("age", "lt", 18)
+
+    def rows(group="match", **spec):
+        """What the page says about each household, beside its roster."""
+        body = {"spec": {"unit": "households", **spec}, "group": group, "size": 25}
+        found = post(web, "/api/staff/inspect", body).json()["rows"]
+        assert found
+        for r in found:
+            people = web.get(f"/api/staff/households/{r['household_id']}").json()["members"]
+            yield [f"{b['label']}: {b['value']}" for b in r["because"]], people
+
+    def named(people, test):
+        n = [str(m["member_no"]) for m in people if test(m)]
+        return f"Member {n[0]} meets" if len(n) == 1 else f"Members {', '.join(n[:-1])} and {n[-1]} meet"
+
+    for said, people in rows(match={"all": [old, korean]}):
+        who = named(people, lambda m: m["age"] >= 65 and m["language"] == "Korean")
+        assert said == [f"{who}: ages 65 and over, speaking Korean at home"]
+    for said, people in rows(match={"all": [old]}, member="all"):
+        assert said == ["Every applicable member meets: ages 65 and over"] and all(m["age"] >= 65 for m in people)
+    for said, people in rows(match={"all": [old]}, member="reference"):
+        assert said == ["The reference person meets: ages 65 and over"] and people[0]["age"] >= 65
+    for said, people in rows(match={"none": [child]}):
+        assert said == ["No member meets: under age 18"] and all(m["age"] >= 18 for m in people)
+    # A nested group can be met by another member, and a household rule keeps its own words.
+    for said, people in rows(match={"all": [renter, {"all": [old]}], "any": [korean, chinese]}):
+        assert said[0] == "Owns or rents: Renter" and len(said) == 3
+        assert said[1].startswith(named(people, lambda m: m["language"] in ("Korean", "Chinese")) + ": either speaking")
+        assert said[2] == f"{named(people, lambda m: m['age'] >= 65)}: ages 65 and over"
+    # The starting group shows its own rule, not the rule it is compared with.
+    for said, people in rows("base", base={"all": [old]}, match={"all": [korean]}, measure="rate"):
+        assert said == [f"{named(people, lambda m: m['age'] >= 65)}: ages 65 and over"]
+    assert all(said == [] for said, _ in rows())  # no rule at all
+    # Ancestry is the only list in the data. It explains a question about people too.
+    one = {"spec": {"match": {"all": [rule("ancestry", "in", ["KOR"])]}}}
+    for r in post(web, "/api/staff/inspect", one).json()["rows"]:
+        assert r["because"] == [{"label": "Ancestry", "value": r["ancestry"]}] and "Korean" in r["ancestry"]
 
 
 def test_layers(web, ask):
