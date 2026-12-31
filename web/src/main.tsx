@@ -6,14 +6,14 @@ import { Suspense, lazy, type ComponentType, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Link, createBrowserRouter, useRouteError } from "react-router";
 import { RouterProvider } from "react-router/dom";
-import { SessionGuard } from "./components/Session";
+import { SessionGuard, fileFailed } from "./components/Session";
 import { Shell } from "./components/Shell";
 import { client, useTitle } from "./lib/data";
 import { Home } from "./pages/Home";
 
-// A file that fails to load usually means the session ended, so a reload lets the server decide.
+// A page file that fails to load usually means the session ended, so the service is asked before anything is shown.
 const page = (load: () => Promise<Record<string, unknown>>, name: string): ReactNode => {
-  const Page = lazy(() => load().then((m) => ({ default: m[name] as ComponentType })));
+  const Page = lazy(() => load().then((m) => ({ default: m[name] as ComponentType }), async (e) => { await fileFailed(); throw e; }));
   return <Suspense fallback={<div className="loading page" role="status">Loading…</div>}><Page /></Suspense>;
 };
 function Lost() {
@@ -22,9 +22,11 @@ function Lost() {
 }
 function Broken() {
   console.error(useRouteError());
-  return <div className="page narrow" role="alert"><h1>This page stopped working</h1><p>Reload to try again. Saved work is kept on the server.</p><button className="btn solid" onClick={() => location.reload()}>Reload</button></div>;
+  return <main><p className="disclose">Independent demo · Synthetic data</p><div className="page narrow" role="alert"><h1>This page stopped working</h1><p>Reload to try again. Saved work is kept on the server.</p><button className="btn solid" onClick={() => location.reload()}>Reload</button></div></main>;
 }
 const archive = () => import("./pages/Archive"), analyze = () => import("./pages/Analyze"), saved = () => import("./pages/Saved"), records = () => import("./pages/Records");
+// The router gives every page opened by its address the same key, so one opened as far down as another was left. A key of its own prevents that.
+if (!history.state?.key) history.replaceState({ ...history.state, key: crypto.randomUUID() }, "");
 const router = createBrowserRouter([{
   element: <Shell />, errorElement: <Broken />,
   children: [
