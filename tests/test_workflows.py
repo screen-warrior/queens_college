@@ -378,6 +378,86 @@ def test_search(web):
     assert {"t": "glass", "hit": True} in hit
     r = web.get("/api/search?q=legal").json()
     assert r["kinds"]["organization"] > 10
+    subject = next(r for r in web.get("/api/search?q=community events").json()["results"] if r["kind"] == "subject")
+    assert subject["title"] == "Community events" and subject["parts"] == []  # nothing to add to its heading
+
+
+def marked(web, q, **kw):
+    found = web.get("/api/search", params={"q": q, **kw}).json()["results"]
+    return [(r["id"], [b["t"] for b in r["parts"] if b["hit"]]) for r in found]
+
+
+def test_words_keep_their_vowel_signs(web, db):
+    """In the word list, in what a person types and in the marking."""
+    titles = [r for r in db.execute("SELECT exhibit_id,title_other FROM exhibit") if not (r[1] or "a").isascii()]
+    assert len(titles) == 5  # Bengali, Chinese, Hindi, Korean and Nepali
+    for exhibit, title in titles:
+        assert marked(web, title) == [(f"exhibit:{exhibit}", title.split())]
+        for word in title.split():
+            assert marked(web, word) == [(f"exhibit:{exhibit}", [word])]
+    assert marked(web, "शनि") == [("exhibit:EX07", ["शनिवार"])]  # found while a person is still typing
+    # These begin with the same letters as words above, or share some, and mean something else.
+    for other in ("ঠাকুর", "राव", "सामान", "한국"):
+        assert ids(web, other) == []
+    # The site has no text in these yet, so one record gets some.
+    more = {
+        "சமூக நூலகம்": "சமையல்",
+        "ਪੰਜਾਬੀ ਸਕੂਲ": "ਪੜ੍ਹਾਈ",
+        "اردو کتابیں": "کھانا",
+        "Lớp học tiếng Việt": "Vườn",
+    }
+    url = "/api/staff/drafts/DEMO-003"
+    post(web, url, {"description": ", ".join(more), "rights": "r", "subjects": ["Community events"]}, "PUT")
+    assert post(web, f"{url}/publish", {"confirm": True}).status_code == 200
+    for text, other in more.items():
+        assert marked(web, text) == [("item:DEMO-003", text.split())]
+        for word in text.split():
+            assert marked(web, word) == [("item:DEMO-003", [word])]
+        assert ids(web, other) == []
+    assert ids(web, "lop hoc tieng viet") == ["item:DEMO-003"]
+
+
+def test_chinese_words_are_found_inside_a_phrase(web):
+    for word in ("巷子", "打字", "打字班", "巷子里的打字班"):
+        assert marked(web, word) == [("exhibit:EX05", [word])]
+    for other in ("字打", "打球", "子打字"):
+        assert ids(web, other) == []
+
+
+def test_word_rules():
+    from atlas.search import words
+
+    assert words("Café, LỚP naïve co-op") == ["cafe", "lop", "naive", "co", "op"]
+    assert words("क्\u200dया") == words("क्या") == ["क्या"]  # the invisible joiner is not typed by everyone
+    assert words("می\u200cخواهم") == ["میخواهم"]
+
+
+def test_both_typed_words_are_in_the_text_shown(web):
+    """Two lines on a small phone hold about 72 letters. One of these records has “reading” long before “read it aloud”."""
+    for q in ("measuring glass", "read aloud", "score because"):
+        found = web.get("/api/search", params={"q": q, "width": 110}).json()["results"]
+        assert found
+        for r in found:
+            start = "".join(b["t"] for b in r["parts"])[:72].lower()
+            assert all(word in start for word in q.split()), (r["id"], start)
+
+
+def test_texts_are_cut_between_words(web, db):
+    from atlas.search import shorten
+
+    assert shorten("One two.", 8) == "One two."
+    assert shorten("Carry the wall chart rolled.", 17) == "Carry the wall…"
+    assert shorten("Rolled, then carried.", 9) == "Rolled…"
+    assert shorten("巷子里的打字班", 4) == "巷子里的…"
+    whole = dict(db.execute("SELECT item_id,excerpt FROM item").fetchall())
+    cards = [i for p in range(1, 22) for i in web.get(f"/api/archive?page={p}").json()["items"]]
+    cards += [i for n in range(1, 26) for i in web.get(f"/api/exhibits/EX{n:02}").json()["items"]]
+    assert len(cards) == 1000
+    cut = [(whole[i["id"]], t) for i in cards for t in (i["excerpt"], i.get("text")) if t != whole[i["id"]] and t]
+    assert cut
+    for text, part in cut:
+        kept = part.removesuffix("…")
+        assert kept != part and text.startswith(kept) and not text[len(kept)].isalnum(), part
 
 
 def test_archive_filters_agree_with_the_database(web, db):
@@ -409,7 +489,7 @@ def test_every_item_is_complete_and_every_picture_draws(web, db):
     assert web.get("/api/media/DEMO-002.svg").status_code == 404
 
 
-def test_cross_county_connection(web):
+def test_cross_county_connection(web, db):
     near = web.get("/api/connections/item:DEMO-003").json()["neighbors"]
     subject = next(n for n in near if n["title"] == "Community events")
     r = web.get(f"/api/connections/{subject['id']}").json()
@@ -418,6 +498,50 @@ def test_cross_county_connection(web):
     way = next(n for n in r["neighbors"] if n["id"] == "item:DEMO-011")
     assert way["way"] == "in" and way["relation"] == "has the subject"
     assert web.get("/api/connections/item:NOPE").status_code == 404
+    # An organization lists every county it has a site in, not only the first.
+    for n in (1, 2, 3):
+        org, most = db.execute(
+            "SELECT org_id,COUNT(DISTINCT county_fips) FROM site GROUP BY org_id HAVING COUNT(DISTINCT county_fips)=?",
+            (n,),
+        ).fetchone()
+        assert len(web.get(f"/api/connections/organization:{org}").json()["counties"]) == most
+
+
+def test_each_kind_of_link_reads_well_from_both_ends(db):
+    from atlas.search import BACK, neighbors
+
+    kinds = db.execute("SELECT relation,src,dst FROM links GROUP BY relation").fetchall()
+    assert {k["relation"] for k in kinds} == set(BACK)
+    for k in kinds:
+        out, back = (
+            next(n["label"] for n in neighbors(db, a, size=9999)["neighbors"] if n["id"] == b)
+            for a, b in ((k["src"], k["dst"]), (k["dst"], k["src"]))
+        )
+        assert out == k["relation"] and back.rsplit(" ", 2)[1] == "this", back
+
+
+def test_path_names_each_step_once(web):
+    def path(via):
+        return [s["title"] for s in web.get("/api/connections/item:DEMO-011", params={"via": via}).json()["path"]]
+
+    both = ["Market day handbill", "Community events"]
+    assert path("item:DEMO-003,subject:community-events") == both
+    assert path("item:DEMO-003,subject:community-events,item:DEMO-003,item:DEMO-011") == both
+    assert path("item:NOPE,,' OR 1=1 --,item:DEMO-003") == both[:1]
+    assert path("") == [] and web.get("/api/connections/item:DEMO-011").json()["path"] == []
+
+
+def test_every_organization_answers(web, db):
+    """Languages are always a list. The page can tell unknown ones apart without guessing."""
+    offers = []
+    with web:  # one event loop for all 500 requests, which takes half the time
+        for (org,) in db.execute("SELECT org_id FROM organization").fetchall():
+            r = web.get(f"/api/organizations/{org}")
+            assert r.status_code == 200, org
+            offers += [f for s in r.json()["sites"] for f in s["offers"]]
+    assert all(isinstance(f["languages"], list) and f["languages_known"] == bool(f["languages"]) for f in offers)
+    known = dict(db.execute("SELECT languages_known,COUNT(*) FROM offering GROUP BY 1").fetchall())
+    assert sum(not f["languages_known"] for f in offers) == known[0] > 0 and len(offers) == sum(known.values())
 
 
 def test_draft_stays_private_until_published(web):

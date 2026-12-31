@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import csv
 import json
+import re
+import sqlite3
 
 import pytest
 
@@ -214,12 +216,59 @@ def test_directory_keeps_unknown_apart(db):
     assert one(db, "SELECT COUNT(*) FROM site WHERE step_free='unknown'") > 0
 
 
+def test_directory_text_names_each_service_once(db):
+    services = {}
+    for org, label in db.execute(
+        "SELECT DISTINCT org_id,v.label FROM site JOIN offering USING(site_id) JOIN service v USING(service_id)"
+    ):
+        services.setdefault(f"organization:{org}", []).append(label.lower())
+    texts = dict(db.execute("SELECT doc_id,lower(body) FROM catalog WHERE kind='organization'").fetchall())
+    assert len(services) == len(texts) == 500
+    assert all(texts[org].count(s) == 1 for org, some in services.items() for s in some)
+    # A sentence that names one of three services: the other two follow, set apart.
+    mine = sqlite3.connect(":memory:")
+    db.backup(mine)
+    org, some = next((o, s) for o, s in services.items() if len(s) == 3)
+    mine.execute("UPDATE organization SET about=? WHERE org_id=?", (f"It lists {some[1]}.", org.split(":")[1]))
+    first, rest = mine.execute("SELECT lower(body) FROM catalog WHERE doc_id=?", (org,)).fetchone()[0].split("\n")
+    assert first == f"it lists {some[1]}." and sorted(rest.split(", ")) == sorted([some[0], some[2]])
+    mine.close()
+
+
+def test_a_and_an_follow_the_sound(db):
+    from atlas.archive_build import article
+
+    for right in (
+        "an evening cook",
+        "an hour",
+        "an honor",
+        "an usher",
+        "an unidentified maker",
+        "an umbrella",
+        "a one-page note",
+        "a university",
+        "a used book",
+        "a European map",
+        "a utility worker",
+        "a younger sister",
+        "a house",
+    ):
+        assert article(right.split(" ", 1)[1]) == right
+    seen = 0
+    for table in ("item", "exhibit", "organization"):
+        for row in db.execute(f"SELECT * FROM {table}"):
+            for text in (t for t in row if isinstance(t, str)):
+                # “Side A is slow” names a side of a tape.
+                for a, word in re.findall(r"(?<!Side )\b([Aa]n?) ([\w’-]+)", text):
+                    seen += 1
+                    assert article(word) == f"{a.lower()} {word}", text
+    assert seen > 1000
+
+
 def test_same_seed_same_data(small, tmp_path, db):
     from atlas.build import build
 
     build(tmp_path, "small", log=lambda *_: None)
-    import sqlite3
-
     again = sqlite3.connect(tmp_path / "atlas.sqlite")
     for q in (
         "SELECT SUM(person_id*weight*(age+1)) FROM person",

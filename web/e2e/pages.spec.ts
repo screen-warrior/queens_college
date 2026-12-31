@@ -1,7 +1,15 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "./base";
 
-const PAGES = ["/", "/explore", "/explore?layer=theme&county=36081", "/analyze", "/analyze/saved", "/report", "/archive", "/archive/DEMO-002", "/exhibits", "/exhibits/EX04", "/search?q=queens", "/connections/item:DEMO-003", "/directory", "/methods", "/staff/review", "/staff/census", "/staff/inspect", "/staff/archive", "/staff/requests", "/staff/milestones"];
+const PAGES = ["/", "/explore", "/explore?layer=theme&county=36081", "/analyze", "/analyze/saved", "/report", "/archive", "/archive/DEMO-002", "/exhibits", "/exhibits/EX04", "/search?q=queens", "/connections/item:DEMO-003", "/directory", "/directory/ORG-252", "/methods", "/staff/review", "/staff/census", "/staff/inspect", "/staff/archive", "/staff/requests", "/staff/milestones"];
+
+test("an organization page says in words what isn’t known yet", async ({ page: p }) => {
+  await p.goto("/directory/ORG-252");
+  await expect(p.getByRole("cell", { name: "Languages not confirmed yet" })).toBeVisible();
+  await p.goto("/directory/ORG-130");
+  await expect(p.getByText("Not checked yet.")).toBeVisible();
+});
+
 for (const [width, height] of [[390, 844], [768, 1024], [1440, 900]] as const)
   test.describe(`${width} wide`, () => {
     test.use({ viewport: { width, height } });

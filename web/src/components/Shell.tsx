@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, ScrollRestoration, useLocation, useNavigate } from "react-router";
 import { create } from "zustand";
 import { get, message, useDebounced, useRelease } from "../lib/data";
+import { plural } from "../lib/format";
 import { useMotion } from "../lib/motion";
 import type { Hit } from "../lib/types";
 import { signOut } from "./Session";
@@ -68,7 +69,9 @@ export function Shell() {
 function Palette() {
   const [text, setText] = useState(""), [at, setAt] = useState(0);
   const q = useDebounced(text.trim(), 140), nav = useNavigate(), ref = useRef<HTMLDialogElement>(null);
-  const r = useQuery({ ...get<{ total: number; results: Hit[] }>(`/api/search?size=8&q=${encodeURIComponent(q)}`), enabled: q.length > 0, placeholderData: (p) => p });
+  // Two lines hold about 110 letters, or fewer on a phone. The service ends the text at a whole word before that.
+  const room = Math.min(110, Math.round(innerWidth / 3.5) - 38);
+  const r = useQuery({ ...get<{ total: number; results: Hit[] }>(`/api/search?size=8&width=${room}&q=${encodeURIComponent(q)}`), enabled: q.length > 0, placeholderData: (p) => p });
   const hits = q && text.trim() ? (r.data?.results ?? []) : [];
   const shut = () => usePalette.setState({ open: false });
   useEffect(() => {
@@ -90,9 +93,9 @@ function Palette() {
         </form>
         <ul role="listbox" id="hits" aria-label="Results">{hits.map((h, i) => (
           <li key={h.id} id={`hit-${i}`} role="option" aria-selected={i === at} onPointerEnter={() => setAt(i)} onClick={() => go(openLink(h.id, h.fips))}>
-            <Icon name={KINDS[h.kind]?.icon ?? "list"} /><div><b><Marked bits={h.titleParts} /></b><p><Marked bits={h.parts} /></p></div><small>{KINDS[h.kind]?.name}{h.county && h.kind !== "county" ? ` · ${h.county}` : ""}</small>
+            <Icon name={KINDS[h.kind]?.icon ?? "list"} /><div><b><Marked bits={h.titleParts} /></b>{h.parts.length > 0 && <p><Marked bits={h.parts} /></p>}</div><small>{KINDS[h.kind]?.name}{h.county && h.kind !== "county" ? ` · ${h.county}` : ""}</small>
           </li>))}</ul>
-        <p className="palette-foot" role="status">{r.error ? message(r.error) : !q ? "Search counties, neighborhoods, subjects, exhibits, items, organizations and services." : r.data ? (r.data.total ? <Link to={all} onClick={shut}>See all {r.data.total} results</Link> : `Nothing matches “${q}”. Try fewer letters or another word.`) : "Searching…"}</p>
+        <p className="palette-foot" role="status">{r.error ? message(r.error) : !q ? "Search counties, neighborhoods, subjects, exhibits, items, organizations and services." : r.data ? (r.data.total ? <Link to={all} onClick={shut}>See {r.data.total === 1 ? "" : "all "}{plural(r.data.total, "result")}</Link> : `Nothing matches “${q}”. Try fewer letters or another word.`) : "Searching…"}</p>
       </div>
     </dialog>
   );

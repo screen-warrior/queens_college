@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { Await, Btn, DownloadBtn, Icon, Marked, Pager, Select, SyntheticTag, copyText } from "../components/ui";
 import { get, useDebounced, useTitle } from "../lib/data";
-import { plural } from "../lib/format";
+import { ended, plural } from "../lib/format";
 import type { Card, ExhibitCard, Item } from "../lib/types";
 
 export const Picture = ({ id, alt, big }: { id: string; alt: string | null; big?: boolean }) => <img src={`/api/media/${id}.svg`} alt={alt ?? ""} loading={big ? "eager" : "lazy"} className={big ? "picture" : ""} />;
@@ -59,7 +59,7 @@ export function ItemPage() {
           <SyntheticTag /><h1>{i.title}</h1><p className="hint">{i.kind}, {i.year}. {i.place}, {i.county} County</p><p>{i.description}</p>
           <p>{i.subjects.map((s) => <Link key={s.id} className="pill" to={`/archive?subject=${s.id}`}>{s.label}</Link>)}</p>
           <dl className="facts wide"><div><dt>Exhibit</dt><dd><Link to={`/exhibits/${i.exhibit.id}#${i.id}`}>{i.exhibit.title}</Link></dd></div><div><dt>Creator</dt><dd>{i.creator}</dd></div><div><dt>Rights</dt><dd>{i.dc.rights}</dd></div><div><dt>Identifier</dt><dd>{i.id}</dd></div></dl>
-          <div className="row wrap"><Link className="btn solid" to={`/connections/item:${i.id}`}>Connections</Link><Link className="btn line" to={`/explore?county=${i.fips}`}>{i.county} County on the map</Link><Btn icon="copy" onClick={() => void copyText(`${i.creator}. “${i.title}.” ${i.year}. ${i.dc.publisher}, ${i.id}. Fictional demonstration item.`, "Citation copied.")}>Copy citation</Btn></div>
+          <div className="row wrap"><Link className="btn solid" to={`/connections/item:${i.id}`}>Connections</Link><Link className="btn line" to={`/explore?county=${i.fips}`}>{i.county} County on the map</Link><Btn icon="copy" onClick={() => void copyText(`${i.creator}. “${ended(i.title)}” ${i.year}. ${i.dc.publisher}, ${i.id}. Fictional demonstration item.`, "Citation copied.")}>Copy citation</Btn></div>
           <details className="how"><summary>Dublin Core metadata</summary><DublinCore dc={i.dc} /><DownloadBtn url={`/api/archive/${i.id}/metadata.json`}>Download JSON</DownloadBtn></details>
           <nav className="pager" aria-label="Exhibit order">{i.previous ? <Link to={`/archive/${i.previous.id}`}><Icon name="left" />{i.previous.title}</Link> : <span />}{i.next && <Link to={`/archive/${i.next.id}`}>{i.next.title}<Icon name="right" /></Link>}</nav>
         </div></article>}</Await></div>
@@ -94,4 +94,4 @@ export function ExhibitPage() {
       </article>}</Await></div>
   );
 }
-const Piece = ({ i }: { i: Card }) => <li id={i.id}><Link to={`/archive/${i.id}`}>{i.format === "image" ? <Picture id={i.id} alt={i.alt} /> : <blockquote>{(i.text ?? "").slice(0, 240)}{(i.text ?? "").length > 240 ? "…" : ""}</blockquote>}<div><p className="hint">{i.kind}, {i.year}</p><h3>{i.title}</h3><p>{i.description}</p></div></Link></li>;
+const Piece = ({ i }: { i: Card }) => <li id={i.id}><Link to={`/archive/${i.id}`}>{i.format === "image" ? <Picture id={i.id} alt={i.alt} /> : <blockquote>{i.text}</blockquote>}<div><p className="hint">{i.kind}, {i.year}</p><h3>{i.title}</h3><p>{i.description}</p></div></Link></li>;
