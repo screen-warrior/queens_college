@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from urllib.parse import urlsplit
 
@@ -11,7 +12,15 @@ from .config import Settings
 from .main import create_app
 
 
+def worth_printing(record: logging.LogRecord) -> bool:
+    """Windows reports a connection that a browser closed as an error. That one is harmless and left out."""
+    error = record.exc_info[1] if record.exc_info else None
+    closed = isinstance(error, (ConnectionResetError, ConnectionAbortedError))
+    return not (closed and "_call_connection_lost" in record.getMessage())
+
+
 def serve(settings: Settings) -> None:
+    logging.getLogger("asyncio").addFilter(worth_printing)
     app = create_app(settings)
     common = {
         "workers": 1,

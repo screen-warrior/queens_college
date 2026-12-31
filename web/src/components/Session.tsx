@@ -21,6 +21,15 @@ export async function signOut() {
   relock("/");
 }
 
+let recheck: () => void = () => undefined, unloaded = false;
+/** A page file didn’t load. When the session has ended, the guard opens the key page. While nobody answers it says so, and then loads this address again. This returns only when the file itself is at fault. */
+export async function fileFailed() {
+  if ((await checkSession()).state === "open") return;
+  unloaded = true;
+  recheck();
+  await new Promise(() => undefined);
+}
+
 export function SessionGuard({ children }: { children: ReactNode }) {
   const [state, setState] = useState<"open" | "checking" | "offline">("open");
   const lastFocus = useRef<HTMLElement | null>(null);
@@ -31,6 +40,7 @@ export function SessionGuard({ children }: { children: ReactNode }) {
   const check = useCallback(async () => {
     const r = await checkSession();
     if (r.state === "gone") return relock();
+    if (r.state === "open" && unloaded) return location.reload();
     setState(r.state);
     if (r.state === "open") {
       clearTimeout(expiry.current);
@@ -45,7 +55,7 @@ export function SessionGuard({ children }: { children: ReactNode }) {
   }, [check]);
 
   useEffect(() => {
-    again.current = () => void check();
+    recheck = again.current = () => void check();
     watchAccess(() => relock(), () => void check());
     const visible = () => { if (!document.hidden) veil(); };
     const shown = (e: PageTransitionEvent) => { if (e.persisted) veil(); };

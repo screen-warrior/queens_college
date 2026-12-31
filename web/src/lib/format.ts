@@ -16,6 +16,11 @@ export function signed(n: number, digits = 1): string {
   const text = Math.abs(n).toFixed(digits);
   return `${Number(text) === 0 ? "" : n > 0 ? "+" : "−"}${text}`;
 }
+/** A change in words. One too small to show isn’t called 0.0, and no change at all says so. */
+export function moved(by: number, unit: string): string {
+  const size = Math.abs(by).toFixed(1);
+  return by ? `${by > 0 ? "rose" : "fell"} by ${size === "0.0" ? "less than 0.1" : size}${unit}` : "stayed the same";
+}
 export const compact = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : whole.format(n));
 
 export function amount(f: Pick<Field, "fmt">, n: number): string {

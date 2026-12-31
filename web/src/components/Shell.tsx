@@ -26,10 +26,18 @@ export function openLink(id: string, fips?: string | null): string {
 export function Shell() {
   const { pathname, hash } = useLocation();
   const [menu, setMenu] = useState(false);
-  const open = usePalette((s) => s.open), main = useRef<HTMLElement>(null), first = useRef(true);
+  const open = usePalette((s) => s.open), main = useRef<HTMLElement>(null), was = useRef(pathname);
   const { chosen, system, reduced, choose } = useMotion();
   useRelease();
-  useEffect(() => { setMenu(false); if (first.current) { first.current = false; return; } if (!hash) main.current?.focus({ preventScroll: true }); }, [pathname, hash]);
+  useEffect(() => { setMenu(false); if (was.current === pathname) return; was.current = pathname; if (!hash) main.current?.focus({ preventScroll: true }); }, [pathname, hash]);
+  // The small-screen menu closes on Escape, and when a tap or the keyboard moves on to something else.
+  useEffect(() => {
+    if (!menu) return;
+    const away = (e: Event) => { if (!(e.target as Element).closest("#nav, .burger")) setMenu(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { setMenu(false); document.querySelector<HTMLElement>(".burger")?.focus(); } };
+    document.addEventListener("pointerdown", away); document.addEventListener("focusin", away); document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("focusin", away); document.removeEventListener("keydown", key); };
+  }, [menu]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); usePalette.setState({ open: true }); } };
     addEventListener("keydown", key);
@@ -42,14 +50,14 @@ export function Shell() {
       <header className="top">
         <div className="top-in">
           <Link to="/" className="brand"><Mark /><span>New York AAPI<br />Atlas &amp; Archive</span></Link>
-          <nav aria-label="Main" className={menu ? "open" : ""} id="nav">
+          <Btn icon={menu ? "close" : "menu"} kind="quiet" hideLabel className="burger" aria-expanded={menu} aria-controls="nav" onClick={() => setMenu(!menu)}>Menu</Btn>
+          <nav aria-label="Main" className={menu ? "open" : ""} id="nav" onClick={(e) => { if (menu && (e.target as Element).closest("a")) { setMenu(false); main.current?.focus({ preventScroll: true }); } }}>
             {LINKS.map(([to, name]) => <NavLink key={to} to={to}>{name}</NavLink>)}
             <NavLink to="/staff" className="staff-link">Staff demo</NavLink>
             <div className="only-small">{leave}</div>
           </nav>
           <Btn icon="search" kind="solid" className="find" onClick={() => usePalette.setState({ open: true })}>Search</Btn>
           <div className="only-wide">{leave}</div>
-          <Btn icon={menu ? "close" : "menu"} kind="quiet" hideLabel className="burger" aria-expanded={menu} aria-controls="nav" onClick={() => setMenu(!menu)}>Menu</Btn>
         </div>
         <p className="disclose">Independent demo · Synthetic data</p>
       </header>

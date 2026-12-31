@@ -44,6 +44,61 @@ test("a deep link stays locked until the right key, then opens the same page in 
   await expect(anon.getByText("Localized history archive")).toHaveCount(0);
 });
 
+test("spaces around a pasted key don’t matter, and one inside it still does", async ({ anon, server }) => {
+  await anon.goto("/methods");
+  const box = anon.getByLabel("Demo API key"), enter = anon.getByRole("button", { name: "Open the atlas" });
+  await box.fill(`${server.key.slice(0, 6)} ${server.key.slice(6)}`);
+  await enter.click();
+  await expect(anon.getByRole("alert")).toContainText("Access denied");
+  await expect(box).toHaveValue("");
+  await box.fill(`  ${server.key} `);
+  await enter.click();
+  await expect(anon.getByRole("heading", { name: "Methods and data dictionary" })).toBeVisible();
+});
+
+test("a page file that can’t load leads to the key page, the waiting page or a labelled error page", async ({ anon: p, server }) => {
+  const report = p.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Statewide report" });
+  const home = async () => { await p.context().request.post("/api/session", { headers: { ...write(server.url), "X-API-Key": server.key } }); await p.goto("/"); await expect(p.locator(".hero-read .legend")).toBeVisible(); };
+  await home();
+  await p.context().request.delete("/api/session", { headers: write(server.url) });
+  await report.click();
+  await expect(p.getByRole("heading", { name: "Open the research demo" })).toBeVisible();
+
+  await home();
+  await p.context().setOffline(true);
+  await report.click();
+  await expect(p.getByRole("heading", { name: "The demo can’t be reached" })).toBeVisible();
+  await p.context().setOffline(false);
+  await expect(p.getByRole("heading", { name: "AAPI communities across New York" })).toBeVisible();
+
+  await home();
+  await p.route(/assets\/Archive-.*\.js/, (r) => r.fulfill({ status: 404 }));
+  await p.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Archive" }).click();
+  await expect(p.getByRole("heading", { name: "This page stopped working" })).toBeVisible();
+  await expect(p.getByText("Independent demo · Synthetic data")).toBeVisible();
+});
+
+test("the first page opens at its top after signing out further down, and when its address is typed again", async ({ anon: p, server }) => {
+  const main = p.getByRole("navigation", { name: "Main" }), top = async () => { await expect(p.locator(".hero-read .legend")).toBeVisible(); return p.evaluate(() => Math.round(scrollY)); };
+  const signIn = async () => { await p.getByLabel("Demo API key").fill(server.key); await p.getByRole("button", { name: "Open the atlas" }).click(); };
+  await p.goto("/");
+  await signIn();
+  await main.getByRole("link", { name: "Statewide report" }).click();
+  await p.getByRole("navigation", { name: "Contents" }).getByRole("link", { name: "County comparison" }).click();
+  await expect.poll(() => p.evaluate(() => scrollY)).toBeGreaterThan(300);
+  await main.getByRole("link", { name: "Staff demo" }).click();
+  await p.getByRole("button", { name: "Sign out" }).click();
+  await signIn();
+  expect(await top()).toBe(0);
+
+  await p.mouse.wheel(0, 700);
+  await expect.poll(() => p.evaluate(() => scrollY)).toBeGreaterThan(300);
+  await main.getByRole("link", { name: "Explore" }).click();
+  await expect(p).toHaveURL(/explore/);
+  await p.goto("/");
+  expect(await top()).toBe(0);
+});
+
 test("the page hides itself when the server can’t confirm the session", async ({ anon, server }) => {
   await anon.context().request.post("/api/session", { headers: { ...write(server.url), "X-API-Key": server.key } });
   await anon.goto("/archive");

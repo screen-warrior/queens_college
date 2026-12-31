@@ -13,6 +13,7 @@ import pytest
 from conftest import ORIGIN, WRITE
 
 from atlas.config import ROOT
+from atlas.routes.atlas_api import moved
 from atlas.routes.common import safe_cell
 
 STAFF = "/api/staff/import"
@@ -723,6 +724,29 @@ def test_report_is_computed(web):
     assert s["share"] == 100 * 2_056_978 / 21_200_000
     assert web.get("/api/report?start=2024&end=2020").status_code == 422
     assert web.get("/api/atlas/evidence?county=36081&compare=36081").status_code == 422
+
+
+def test_report_words_follow_the_change(web):
+    """A start at zero, no change at all and a fall. A change is never called "0.0"."""
+    rows, first = [r.split(",") for r in base_rows()], {}
+    for r in rows[1:]:
+        if r[2] == "2020":
+            first[r[0]] = [r[3], "0" if r[1] == "Queens" else r[4]]
+        if r[2] in ("2020", "2022"):
+            r[3:5] = first[r[0]]
+    upload(web, "\n".join(map(",".join, rows)))
+    assert post(web, f"{STAFF}/publish", {"confirm": True}).status_code == 200
+    fall, same, rise = (web.get(f"/api/report?start={y}&end={y + 2}").json() for y in (2018, 2020, 2022))
+    # 1,871,960 in 2018 and 1,935,182 - 528,000 in 2020.
+    assert "fell by 2.3 percentage points from 2018, and the count fell by 464,778." in fall["summary"][1]
+    assert same["summary"][1].startswith("The share stayed the same as in 2020, and the count stayed the same.")
+    assert same["summary"][2].endswith("No county added people.")
+    assert rise["spotlight"]["a0"] == 0 and rise["spotlight"]["change"] is None
+    assert [moved(n, " points") for n in (0.04, -0.04, 0.05)] == [
+        "rose by less than 0.1 points",
+        "fell by less than 0.1 points",
+        "rose by 0.1 points",
+    ]
 
 
 def test_nothing_private_is_logged_or_echoed(web, caplog):

@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
+import re
+import shutil
+import subprocess
 
 import pytest
 from conftest import KEY, ORIGIN, WRITE, client, sign_in
 from fastapi.routing import APIRoute
 from starlette.testclient import TestClient
 
-from atlas.config import settings
+from atlas.config import ROOT, Settings, settings
 from atlas.gate import COOKIE, Gate
 
 FILL = {
@@ -244,6 +248,35 @@ def test_missing_key_stops_startup(monkeypatch, tmp_path):
         Gate(None, origin=ORIGIN, key="")
 
 
+def test_only_connections_a_browser_closed_stay_out_of_the_service_window(monkeypatch, tmp_path, caplog):
+    """Windows prints an error for each of them. Every other error must still appear, also one of the same type."""
+    from atlas import launch
+
+    def _call_connection_lost(error):  # the event loop's own name for this step
+        raise error
+
+    def another_step(error):
+        raise error
+
+    def run(*_, **__):
+        loop = asyncio.new_event_loop()
+        for error in (ConnectionResetError("closed"), ConnectionAbortedError("closed"), OSError("a real fault")):
+            loop.call_soon(_call_connection_lost, error)
+        loop.call_soon(another_step, ConnectionResetError("another step"))
+        deaf = {"message": "Accept failed on a socket", "exception": ConnectionResetError("no longer listening")}
+        loop.call_soon(loop.call_exception_handler, deaf)
+        loop.call_soon(loop.stop)
+        loop.run_forever()
+        loop.close()
+
+    for name in ("atlas.sqlite", "seed.sqlite"):
+        (tmp_path / name).touch()
+    monkeypatch.setattr(logging.getLogger("asyncio"), "filters", [])
+    monkeypatch.setattr(launch.uvicorn, "run", run)
+    launch.serve(Settings(key=KEY, origin=ORIGIN, data=tmp_path, web=tmp_path, behind_proxy=True))
+    assert [str(r.exc_info[1]) for r in caplog.records] == ["a real fault", "another step", "no longer listening"]
+
+
 def test_private_files_are_never_served(app):
     c = sign_in(client(app))
     for path in (
@@ -261,6 +294,26 @@ def test_private_files_are_never_served(app):
         assert r.status_code in (400, 404) and "SQLite" not in r.text[:40], path
     assert c.get("/assets/app.js").status_code == 200
     assert c.get("/api/nope").json() == {"error": "Not found"}
+
+
+def test_private_notes_stay_out_of_git_and_off_the_server():
+    notes = [
+        "docs/master.md",
+        "docs/master_prompt_v2.md",
+        "docs/Master.txt",
+        "MASTER-PROMPT.md",
+        "web/My-Master-Prompt.md",
+    ]
+    if (ROOT / ".git").exists() and shutil.which("git"):
+        ask = ["git", "-c", "core.ignorecase=false", "check-ignore", "--no-index", "--stdin"]
+        names = "\n".join([*notes, "docs/census-handoff.md", "atlas/main.py"]).encode()
+        assert subprocess.run(ask, cwd=ROOT, input=names, capture_output=True).stdout.decode().split() == notes
+    # The hosting guide names the few things to copy, and the image is built from nothing else.
+    step = (ROOT / "deploy" / "README.md").read_text(encoding="utf-8").split("\n2. ")[1].split("Copy nothing else")[0]
+    copied = set(re.findall(r"`([^`/]+)/?`", step)) - {"node_modules"}
+    image = (ROOT / "deploy" / "Dockerfile").read_text(encoding="utf-8")
+    used = {p.split("/")[0] for line in re.findall(r"^COPY (?!--)(.+) \S+$", image, re.M) for p in line.split()}
+    assert used and used <= copied and "docs" not in copied
 
 
 def test_websockets_are_closed(app):

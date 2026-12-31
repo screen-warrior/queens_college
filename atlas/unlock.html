@@ -37,16 +37,20 @@ New York AAPI Atlas &amp; Archive</header>
 </article></main><footer>Independent demo. Not an official Queens College or CUNY site.</footer>
 <script nonce="%%NONCE%%">
 const key=document.getElementById('key'),notice=document.getElementById('notice'),btn=document.querySelector('button');
+// This page ends every visit, so the places the last one scrolled to are forgotten here.
+try{sessionStorage.clear()}catch{}
 async function sessionOpen(){
   try{return (await fetch('/api/session',{credentials:'same-origin',cache:'no-store',redirect:'error'})).ok}
   catch{return false}
 }
 document.querySelector('form').addEventListener('submit',async e=>{
  e.preventDefault();if(btn.disabled)return;
- if(key.value.trim()!==key.value){key.value='';notice.textContent='Check the demo key and remove any extra spaces.';key.focus();return}
- btn.disabled=true;notice.textContent='';
+ // A copied key often brings a space or a line break along. Only the ends are trimmed; the service compares the rest exactly.
+ const typed=key.value.trim();key.value='';notice.textContent='';
+ if(!typed){key.reportValidity();return}
+ btn.disabled=true;
  try{
-  const headers={'X-API-Key':key.value,'X-Demo-Request':'1'};key.value='';
+  const headers={'X-API-Key':typed,'X-Demo-Request':'1'};
   const response=await fetch('/api/session',{method:'POST',credentials:'same-origin',redirect:'error',cache:'no-store',headers});
   if(response.ok){
     if(await sessionOpen()){location.reload();return}
