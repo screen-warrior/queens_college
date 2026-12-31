@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import re
 
 import pytest
 
@@ -186,6 +187,15 @@ def test_added_field(db, f):
     }
     unknown = one(db, f"SELECT SUM({f.sql} IS NULL AND COALESCE(({uni}),0)) FROM {ALIASES}")
     assert (unknown == 0) if f.key in always else unknown > 0
+
+
+def test_main_fields_name_a_possible_future_source():
+    """The dictionary and the guide to real Census data give the same survey codes."""
+    guide = (ROOT / "docs" / "census-handoff.md").read_text(encoding="utf-8")
+    main = {f.key: re.findall(r"[A-Z][A-Z0-9]{2,}", f.acs) for f in F.FIELDS if f.stage == 0}
+    assert len(main) == 12 and main["birth"] == ["POBP"] and main["aapi"] == ["RACASN", "RACNH", "RACPI"]
+    for key, codes in main.items():
+        assert codes and all(f"`{c}`" in guide for c in codes), key
 
 
 def test_points_fall_inside_their_counties(db):

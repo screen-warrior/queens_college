@@ -222,7 +222,7 @@ def _build() -> tuple[Field, ...]:
             help = help or ref["guide"]
         out.append(Field(key, label, unit, group, kind, sql, help, **kw))
 
-    # Original attributes
+    # Original attributes. The Census codes are possible future sources. No Census data is used here.
     add(
         "county",
         "County of residence",
@@ -232,6 +232,7 @@ def _build() -> tuple[Field, ...]:
         "z.county_fips",
         "The New York county where the household is placed. Counties are real; the people are not.",
         phrase="living in {v}",
+        acs="PUMA (areas, not counties)",
     )
     add(
         "aapi",
@@ -243,6 +244,7 @@ def _build() -> tuple[Field, ...]:
         "A single illustrative AAPI grouping used to match the sample county totals. It is not a Census definition.",
         codes=((1, "In the sample AAPI group"), (0, "Outside the sample AAPI group")),
         phrase="{v}",
+        acs="RACASN, RACNH and RACPI (race recodes, a different definition)",
     )
     add(
         "birth",
@@ -254,6 +256,7 @@ def _build() -> tuple[Field, ...]:
         "The country where the person was born. It does not show ancestry or citizenship.",
         codes=BIRTHPLACE,
         phrase="born in {v}",
+        acs="POBP",
     )
     add(
         "ancestry",
@@ -266,6 +269,7 @@ def _build() -> tuple[Field, ...]:
         codes=ANCESTRY,
         groupable=False,
         phrase="with {v} ancestry",
+        acs="ANC1P and ANC2P",
     )
     add(
         "age",
@@ -278,6 +282,7 @@ def _build() -> tuple[Field, ...]:
         lo=0,
         hi=99,
         phrase="{v}",
+        acs="AGEP",
     )
     add(
         "home_language",
@@ -289,6 +294,7 @@ def _build() -> tuple[Field, ...]:
         "The main language the person speaks at home.",
         codes=LANGUAGE,
         phrase="speaking {v} at home",
+        acs="LANP",
     )
     add(
         "education",
@@ -302,6 +308,7 @@ def _build() -> tuple[Field, ...]:
         universe="p.age>=18",
         coverage="Ages 18 and over",
         phrase="with education of {v}",
+        acs="SCHL",
     )
     add(
         "employment",
@@ -315,6 +322,7 @@ def _build() -> tuple[Field, ...]:
         universe=ADULT16,
         coverage=EN16,
         phrase="who are {v}",
+        acs="ESR",
     )
     add(
         "tenure",
@@ -326,6 +334,7 @@ def _build() -> tuple[Field, ...]:
         "Whether the household owns or rents its home.",
         codes=(("rent", "Renter"), ("own", "Owner")),
         phrase="in {v} households",
+        acs="TEN",
     )
     add(
         "earnings",
@@ -342,6 +351,7 @@ def _build() -> tuple[Field, ...]:
         step=1000,
         fmt="usd",
         phrase="earning {v} a year",
+        acs="PERNP",
     )
     add(
         "personal_income",
@@ -358,6 +368,7 @@ def _build() -> tuple[Field, ...]:
         step=1000,
         fmt="usd",
         phrase="with personal income {v} a year",
+        acs="PINCP",
     )
     add(
         "household_income",
@@ -373,6 +384,7 @@ def _build() -> tuple[Field, ...]:
         step=1000,
         fmt="usd",
         phrase="with household income {v} a year",
+        acs="HINCP",
     )
 
     # First twenty

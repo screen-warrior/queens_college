@@ -12,6 +12,8 @@ The demo makes no Census request and holds no Census figures. This guide lists w
 ## Custom questions: ACS microdata (PUMS)
 - A cross-tab such as birthplace by age by earnings needs PUMS, with its person weights and replicate weights.
 - Its smallest area is the PUMA, not the county or neighborhood. Show "Unavailable at this geography" where there is no supported link.
+- Possible sources for the main fields: age `AGEP`, birthplace `POBP`, ancestry `ANC1P` and `ANC2P`, language at home `LANP`, education `SCHL`, employment `ESR`, annual earnings `PERNP`, personal income `PINCP`, household income `HINCP`, and owning or renting `TEN`. The data dictionary on the Methods page names the same codes.
+- For the county, the nearest is `PUMA`, which gives areas, not counties. For the sample AAPI group, the nearest are the race recodes `RACASN`, `RACNH` and `RACPI`, which use a different definition.
 - In the 2020–2024 file, birthplace code 217 is Korea. It can't support a claim about South Korea alone. Birthplace and ancestry are different questions.
 - Check the codebook, who was asked, dollar adjustment and top-coding for the exact release.
 - Set a reviewed rule for small groups. The demo hides sensitive groups under five profiles, but someone could still work some out by subtracting from a total.
