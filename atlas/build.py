@@ -130,7 +130,7 @@ def build(folder: Path, size: str = "full", log=print) -> dict:
         },
         "units": "People carry person weights. A household carries the smallest weight among its members.",
         "boundaries": "us-atlas 3.0.1, counties-10m. 2017 Census cartographic boundaries. ISC license.",
-        "missing": "NULL inside a field’s coverage is unknown. NULL outside it is not applicable.",
+        "missing": "An empty answer is unknown when the question applies to the person or household, and not applicable when it doesn’t.",
         "money": "Invented dollars. Values in different snapshots are not adjusted for inflation.",
         "source": "Generated on this computer. No survey or archive data.",
     }
