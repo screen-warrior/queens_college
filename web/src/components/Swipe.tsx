@@ -1,15 +1,15 @@
 import { useRef, useState } from "react";
-import type { Counties } from "../lib/geo";
+import type { Counties, Pt } from "../lib/geo";
 import { AtlasMap, type Camera, type MapHandle } from "./AtlasMap";
 import type { Values } from "./SvgMap";
 import { Btn } from "./ui";
 
 /** Two years on one geography with the same colors. A divider shows more of one or the other. */
-export function Swipe({ geo, left, right, years, breaks, selected, compare, camera, onSelect }: { geo: Counties; left: Values; right: Values; years: [number, number]; breaks: number[]; selected?: string | null; compare?: string | null; camera?: Camera | null; onSelect: (f: string) => void }) {
+export function Swipe({ geo, left, right, years, breaks, selected, compare, home, camera, onSelect }: { geo: Counties; left: Values; right: Values; years: [number, number]; breaks: number[]; selected?: string | null; compare?: string | null; home?: [Pt, Pt]; camera?: Camera | null; onSelect: (f: string) => void }) {
   const [at, setAt] = useState(50), a = useRef<MapHandle>(null), b = useRef<MapHandle>(null), busy = useRef(false), box = useRef<HTMLDivElement>(null);
   const follow = (to: typeof a) => (c: Camera) => { if (busy.current) return; busy.current = true; to.current?.jump(c); busy.current = false; };
   const drag = (e: React.PointerEvent) => { const r = box.current!.getBoundingClientRect(); setAt(Math.round(Math.max(0, Math.min(100, (100 * (e.clientX - r.left)) / r.width)))); };
-  const shared = { geo, breaks, mode: "counties" as const, selected, compare, camera, onSelect, bare: true };
+  const shared = { geo, breaks, mode: "counties" as const, selected, compare, home, camera, onSelect, bare: true };
   return (
     <div className="swipe">
       <div className="swipe-maps" ref={box}>

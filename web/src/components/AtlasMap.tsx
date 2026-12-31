@@ -20,13 +20,14 @@ export interface GroupInfo { count: number; sum: number; counties: string[]; mem
 export interface Picked { kind: "organizations" | "facilities" | "history" | "routes"; ids: string[] }
 export interface MapHandle { fit: () => void; nyc: () => void; zoomTo: (fips: string) => void; replay: () => void; jump: (c: Camera) => void }
 interface Props {
-  geo: Counties; mode: Mode; values: Values; breaks: number[]; circleMax?: number; zones?: Zone[]; heatRef?: number; selected?: string | null; compare?: string | null; onSelect?: (fips: string) => void;
-  limit?: string[]; overlays?: Overlays; order?: OverlayId[]; opacity?: Partial<Record<OverlayId, number>>; still?: boolean; camera?: Camera | null; onCamera?: (c: Camera) => void; onMove?: (c: Camera) => void;
-  onGroup?: (g: GroupInfo | null) => void; onPick?: (p: Picked) => void; label: string; gentle?: boolean; handle?: Ref<MapHandle>; bare?: boolean;
+  geo: Counties; mode: Mode; instead?: Mode; values: Values; breaks: number[]; circleMax?: number; zones?: Zone[]; heatRef?: number; selected?: string | null; compare?: string | null; onSelect?: (fips: string) => void;
+  limit?: string[]; overlays?: Overlays; order?: OverlayId[]; opacity?: Partial<Record<OverlayId, number>>; still?: boolean; home?: [Pt, Pt]; camera?: Camera | null; onCamera?: (c: Camera) => void; onMove?: (c: Camera) => void;
+  onHand?: () => void; onPlain?: (plain: boolean) => void; onGroup?: (g: GroupInfo | null) => void; onPick?: (p: Picked) => void; label: string; gentle?: boolean; handle?: Ref<MapHandle>; bare?: boolean;
 }
 
 const FONT = ["Public Sans Variable", "Segoe UI", "Arial"];
 const empty: FeatureCollection = { type: "FeatureCollection", features: [] };
+const spot = (c: Camera) => `${c.lng},${c.lat},${c.z}`;
 const points = <T,>(rows: T[], at: (r: T) => Pt, props: (r: T) => Record<string, unknown>): FeatureCollection => ({ type: "FeatureCollection", features: rows.map((r) => ({ type: "Feature", geometry: { type: "Point", coordinates: at(r) }, properties: props(r) })) });
 
 /** Small symbols drawn here, so places never look like population circles. */
@@ -62,9 +63,9 @@ function addLayers(m: GL, geo: Counties) {
   m.addLayer({ id: "fill", type: "fill", source: "counties", paint: { "fill-color": "#f6f6f6", "fill-opacity": 0, "fill-opacity-transition": fade } });
   m.addLayer({ id: "nodata", type: "fill", source: "counties", filter: ["in", ["get", "fips"], ["literal", []]], paint: { "fill-pattern": "hatch", "fill-opacity-transition": fade } });
   m.addLayer({ id: "heat", type: "heatmap", source: "heat", paint: {
-    // The radius and strength depend on zoom alone, so every snapshot is drawn on the same scale.
-    "heatmap-weight": ["min", 6, ["get", "w"]], "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 5, 14, 8, 28, 11, 46, 14, 80], "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 5, 0.08, 8, 0.3, 11, 0.8, 14, 2],
-    "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"], 0, "rgba(255,194,204,0)", 0.08, "rgba(255,194,204,.65)", 0.3, "#F8788F", 0.6, "#E71939", 1, "#860D22"], "heatmap-opacity": 0, "heatmap-opacity-transition": fade } });
+    // The radius and strength depend on zoom alone, so every snapshot is drawn on the same scale. The strength is low where New York City fills the map, and the colors change fastest at the pale end, so both the city and the small places keep their pattern.
+    "heatmap-weight": ["get", "w"], "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 5, 14, 8, 28, 11, 46, 14, 80], "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 5, 0.07, 6, 0.1, 8, 0.04, 9.5, 0.06, 11, 0.18, 14, 0.8],
+    "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"], 0, "rgba(255,194,204,0)", 0.025, "rgba(255,194,204,.65)", 0.15, "#F8788F", 0.45, "#E71939", 1, "#860D22"], "heatmap-opacity": 0, "heatmap-opacity-transition": fade } });
   m.addLayer({ id: "edge", type: "line", source: "counties", paint: { "line-color": "#8b8b8b", "line-width": ["interpolate", ["linear"], ["zoom"], 5, 0.6, 9, 1.4] } });
   for (const [id, dash] of [["compare", [2, 1.5]], ["selected", null]] as const) {
     m.addLayer({ id: `${id}-halo`, type: "line", source: "counties", filter: ["==", ["get", "fips"], ""], layout: { "line-join": "round" }, paint: { "line-color": "#fff", "line-width": 7 } });
@@ -76,6 +77,7 @@ function addLayers(m: GL, geo: Counties) {
   m.addLayer({ id: "leaf", type: "circle", source: "zones", filter: ["!", ["has", "point_count"]], paint: { "circle-radius": ["interpolate", ["linear"], ["sqrt", ["get", "n"]], 0, 4, 60, 11], "circle-color": "#fff", "circle-stroke-color": "#AE122B", "circle-stroke-width": 2.5, "circle-opacity": 0, "circle-stroke-opacity": 0, "circle-opacity-transition": fade, "circle-stroke-opacity-transition": fade } });
   m.addLayer({ id: "group-count", type: "symbol", source: "zones", filter: ["has", "point_count"], layout: { "text-field": ["get", "point_count_abbreviated"], "text-font": FONT, "text-size": 12.5, "text-allow-overlap": true }, paint: { "text-color": "#fff", "text-opacity": 0, "text-opacity-transition": fade } });
   m.addLayer({ id: "split", type: "circle", source: "split", paint: { "circle-radius": ["get", "r"], "circle-color": "#AE122B", "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
+  m.addLayer({ id: "names", type: "symbol", source: "names", layout: { "text-field": ["step", ["zoom"], ["case", [">=", ["get", "big"], 0], ["get", "name"], ""], 6.8, ["get", "name"]], "text-font": FONT, "text-size": ["interpolate", ["linear"], ["zoom"], 5, 11, 9, 14], "symbol-sort-key": ["case", ["<", ["get", "big"], 0], 99, ["get", "big"]], "text-padding": 2, "text-radial-offset": 1 }, paint: { "text-color": "#000", "text-halo-color": "#fff", "text-halo-width": 1.8 } });
 
   m.addLayer({ id: "route-halo", type: "line", source: "route", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#fff", "line-width": 6 } });
   m.addLayer({ id: "route", type: "line", source: "route", layout: { "line-join": "round" }, paint: { "line-color": "#000", "line-width": 2.5, "line-dasharray": [3, 1.2] } });
@@ -90,7 +92,6 @@ function addLayers(m: GL, geo: Counties) {
     m.addLayer({ id: s, type: "symbol", source: s, filter: ["!", ["has", "point_count"]], layout: { "icon-image": icon, "icon-size": 0.72, "icon-allow-overlap": true } });
   }
   m.addLayer({ id: "hist", type: "symbol", source: "hist", layout: { "icon-image": "diamond", "icon-size": 0.95, "icon-allow-overlap": true, "text-field": ["step", ["zoom"], "", 7.5, ["get", "name"]], "text-font": FONT, "text-size": 12, "text-offset": [0, 1.3], "text-anchor": "top", "text-optional": true }, paint: { "text-halo-color": "#fff", "text-halo-width": 2 } });
-  m.addLayer({ id: "names", type: "symbol", source: "names", layout: { "text-field": ["step", ["zoom"], ["case", [">=", ["get", "big"], 0], ["get", "name"], ""], 6.8, ["get", "name"]], "text-font": FONT, "text-size": ["interpolate", ["linear"], ["zoom"], 5, 11, 9, 14], "symbol-sort-key": ["case", ["<", ["get", "big"], 0], 99, ["get", "big"]], "text-padding": 2 }, paint: { "text-color": "#000", "text-halo-color": "#fff", "text-halo-width": 1.8 } });
 }
 
 export function AtlasMap(p: Props) {
@@ -102,20 +103,21 @@ export function AtlasMap(p: Props) {
   const calm = useRef(reduced);
   calm.current = reduced;
   const centers = useMemo(() => new Map(geo.features.map((f) => [f.properties.fips, centerOf(f)])), [geo]);
-  const raf = useRef(0);
+  const raf = useRef(0), parting = useRef(0), quiet = useRef(false), known = useRef(camera ? spot(camera) : null);
   const [round, setRound] = useState(0);
   const pad = 26;
   const bounds = (b: [Pt, Pt], ms = 600, padding = pad) => map.current?.fitBounds(b, { padding, duration: calm.current ? 0 : ms });
   const zoomTo = (fips: string) => { const f = geo.features.find((x) => x.properties.fips === fips); if (f) bounds(boundsOf(f), 650, 60); };
   useImperativeHandle(handle, () => ({ fit: () => bounds(NY), nyc: () => bounds(NYC), zoomTo, replay: () => setRound((n) => n + 1), jump: (c) => map.current?.jumpTo({ center: [c.lng, c.lat], zoom: c.z }) }));
 
+  useEffect(() => { live.current.onPlain?.(failed); }, [failed]);
   useEffect(() => {
     if (failed || !box.current) return;
     let m: GL;
     try {
       m = new maplibregl.Map({
         container: box.current, style: { version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": "#fff" } }] },
-        ...(live.current.camera ? { center: [live.current.camera.lng, live.current.camera.lat] as Pt, zoom: live.current.camera.z } : { bounds: NY, fitBoundsOptions: { padding: pad } }),
+        ...(live.current.camera ? { center: [live.current.camera.lng, live.current.camera.lat] as Pt, zoom: live.current.camera.z } : { bounds: live.current.home ?? NY, fitBoundsOptions: { padding: pad } }),
         attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false, minZoom: 4.5, maxZoom: 15, maxBounds: [[-84, 38.5], [-68, 47]],
         cooperativeGestures: gentle || matchMedia("(pointer: coarse)").matches, fadeDuration: calm.current ? 0 : 200, canvasContextAttributes: { preserveDrawingBuffer: false },
       });
@@ -128,7 +130,9 @@ export function AtlasMap(p: Props) {
     const cam = (): Camera => { const c = m.getCenter(); return { lng: +c.lng.toFixed(4), lat: +c.lat.toFixed(4), z: +m.getZoom().toFixed(2) }; };
     m.on("load", () => { addLayers(m, geo); setReady(true); });
     m.on("move", (e) => { if (e.originalEvent || !live.current.onCamera) live.current.onMove?.(cam()); });
-    m.on("moveend", (e) => { if (!(e as { silent?: boolean }).silent) live.current.onCamera?.(cam()); });
+    m.on("movestart", (e) => { if (e.originalEvent) live.current.onHand?.(); });
+    m.on("wheel", () => live.current.onHand?.()); // one notch of a wheel starts its move without saying so
+    m.on("moveend", () => { if (map.current === m && !quiet.current && live.current.onCamera) { const c = cam(); known.current = spot(c); live.current.onCamera(c); } });
     const hit = ["org-group", "org", "fac-group", "fac", "hist", "stop", "group", "leaf"];
     const under = (pt: maplibregl.PointLike, layers: string[]): MapGeoJSONFeature | undefined => m.getLayer("names") && m.queryRenderedFeatures(pt, { layers: layers.filter((l) => m.getLayoutProperty(l, "visibility") !== "none") })[0];
     m.on("mousemove", (e) => { m.getCanvas().style.cursor = under(e.point, [...(live.current.mode === "clusters" ? hit : hit.slice(0, 6)), "ground"]) ? "pointer" : ""; });
@@ -136,33 +140,40 @@ export function AtlasMap(p: Props) {
       const f = under(e.point, live.current.mode === "clusters" ? hit : hit.slice(0, 6));
       const now = live.current, kind = f?.layer.id ?? "", at = (f?.geometry as Point | undefined)?.coordinates as Pt | undefined;
       if (!f || !at) { const c = under(e.point, ["ground"]); now.onGroup?.(null); if (c) now.onSelect?.(String(c.properties.fips)); return; }
-      const ease = (z: number) => m.easeTo({ center: at, zoom: z, duration: calm.current ? 0 : 550 });
+      now.onHand?.();
+      // What was opened stays in the free part of the map: right of the card, left of the buttons. A narrow map has its card underneath.
+      const card = m.getContainer().clientWidth > 640 ? 316 : 0, show = (to: Pt, z: number, left = card) => m.easeTo({ center: to, zoom: z, offset: [(left - 52) / 2, 0], duration: calm.current ? 0 : 550 });
+      if (card && e.point.x < card + 14 && !kind.endsWith("group")) show(at, m.getZoom());
       if (kind === "leaf") return now.onGroup?.({ count: 1, sum: Number(f.properties.n), counties: [String(f.properties.fips)], members: [f.properties as GroupInfo["members"][number]] });
       if (kind.endsWith("group")) {
         const src = m.getSource<GeoJSONSource>(f.source)!, id = Number(f.properties.cluster_id);
-        const [z, list] = await Promise.all([src.getClusterExpansionZoom(id), src.getClusterLeaves(id, 5000, 0)]);
+        const [z, list, kids] = await Promise.all([src.getClusterExpansionZoom(id), src.getClusterLeaves(id, 5000, 0), src.getClusterChildren(id) as Promise<Feature<Point>[]>]);
+        if (map.current !== m) return; // the page was left in the meantime
+        const mid = [0, 1].map((i) => { const v = kids.map((k) => k.geometry.coordinates[i]!); return (Math.min(...v) + Math.max(...v)) / 2; }) as Pt;
         if (kind === "group") {
           const members = list.map((x) => x.properties as GroupInfo["members"][number]).sort((a, b) => b.n - a.n);
           now.onGroup?.({ count: members.length, sum: members.reduce((t, x) => t + x.n, 0), counties: [...new Set(members.map((x) => x.fips))], members });
-          if (!calm.current) split(m, at, (await src.getClusterChildren(id)) as Feature<Point>[]);
+          if (!calm.current) split(m, at, kids, (f) => { cancelAnimationFrame(parting.current); parting.current = requestAnimationFrame(f); });
         } else if (z > 12) now.onPick?.({ kind: kind === "org-group" ? "organizations" : "facilities", ids: list.map((x) => String(x.properties?.id)) });
-        return ease(Math.min(z + 0.1, 14.5));
+        return show(mid, Math.min(z + 0.1, 14.5), kind === "group" || z > 12 ? card : 0);
       }
       now.onPick?.({ kind: kind === "org" ? "organizations" : kind === "fac" ? "facilities" : kind === "stop" ? "routes" : "history", ids: [String(f.properties.id)] });
     });
     const watch = new ResizeObserver(() => m.resize());
     watch.observe(box.current);
-    return () => { watch.disconnect(); cancelAnimationFrame(raf.current); m.remove(); map.current = null; setReady(false); };
+    return () => { map.current = null; watch.disconnect(); cancelAnimationFrame(raf.current); cancelAnimationFrame(parting.current); m.remove(); setReady(false); };
     // The map is built once. Later changes update its sources and paint.
   }, [failed, geo, gentle]);
 
   useEffect(() => { map.current?.getCanvas().setAttribute("aria-label", label); }, [label, ready]);
 
-  useEffect(() => { // a camera from the address bar, such as Back
-    const m = map.current;
-    if (!ready || !m || !camera) return;
-    const c = m.getCenter();
-    if (Math.abs(c.lng - camera.lng) + Math.abs(c.lat - camera.lat) > 0.002 || Math.abs(m.getZoom() - camera.z) > 0.02) m.jumpTo({ center: [camera.lng, camera.lat], zoom: camera.z }, { silent: true });
+  useEffect(() => { // a camera from the address bar, such as Back, or a link that has none. The map's own reports come back here too, and are left alone
+    const m = map.current, to = camera ? spot(camera) : null;
+    if (!ready || !m || to === known.current) return;
+    known.current = to;
+    quiet.current = true; // a move that this one cuts short has nothing to report
+    if (camera) m.jumpTo({ center: [camera.lng, camera.lat], zoom: camera.z }); else bounds(live.current.home ?? NY);
+    quiet.current = false;
   }, [camera?.lng, camera?.lat, camera?.z, ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { // county shading
@@ -201,8 +212,8 @@ export function AtlasMap(p: Props) {
     for (const [id, fips] of [["selected", selected], ["compare", compare]] as const) for (const l of [`${id}-halo`, id]) m.setFilter(l, ["==", ["get", "fips"], fips ?? ""]);
   }, [ready, selected, compare]);
   const before = useRef(selected);
-  useEffect(() => { // follow a new choice, unless the address already fixed the camera
-    if (ready && selected && selected !== before.current && !bare) { const m = map.current, f = geo.features.find((x) => x.properties.fips === selected); if (m && f) { const b = boundsOf(f), z = m.cameraForBounds(b, { padding: 110 }); if (z) m.easeTo({ center: z.center, zoom: Math.min(z.zoom ?? 8, 9), duration: calm.current ? 0 : 600 }); } }
+  useEffect(() => { // follow a new choice, unless the page keeps the camera in its address
+    if (ready && selected && selected !== before.current && !bare && !live.current.onCamera) { const m = map.current, f = geo.features.find((x) => x.properties.fips === selected); if (m && f) { const b = boundsOf(f), z = m.cameraForBounds(b, { padding: 110 }); if (z) m.easeTo({ center: z.center, zoom: Math.min(z.zoom ?? 8, 9), duration: calm.current ? 0 : 600 }); } }
     before.current = selected;
   }, [ready, selected, geo, bare]);
 
@@ -244,15 +255,21 @@ export function AtlasMap(p: Props) {
   useEffect(() => {
     const m = map.current;
     if (!ready || !m) return;
-    for (const id of order ?? []) for (const l of GROUP[id]) m.moveLayer(l, "names");
+    // Every number stays above the county names. A name moves a little down or up to clear one, and is left out where there is no room.
+    m.moveLayer("names", mode === "clusters" ? "group-count" : "route-halo");
+    for (const id of order ?? []) for (const l of GROUP[id]) m.moveLayer(l);
+    m.setLayoutProperty("names", "text-variable-anchor", order?.length || mode === "clusters" ? ["center", "top", "bottom"] : ["center"]);
     for (const [id, ls] of Object.entries(GROUP)) for (const l of ls) for (const k of OPACITY[m.getLayer(l)?.type ?? ""] ?? []) m.setPaintProperty(l, k as never, (opacity?.[id as OverlayId] ?? 1) as never);
-  }, [ready, order, opacity]);
+  }, [ready, mode, order, opacity]);
 
-  if (failed) return <div className="map-fallback"><SvgMap geo={geo} values={values} breaks={breaks} selected={selected} compare={compare} onSelect={p.onSelect} label={label} zones={mode === "clusters" || mode === "heat" ? zones : undefined} circles={mode === "circles" ? circleMax : undefined} /><p className="hint">This device can’t show the accelerated map, so this is the simple map. The table lists every place.</p></div>;
+  if (failed) {
+    const lost = mode === "heat" ? "the heat map" : mode === "clusters" ? "clusters" : null;
+    return <div className="map-fallback"><p className="hint">{lost ? `This device can’t draw ${lost}, so this simple map shows the county figures instead.` : "This device can’t show the accelerated map, so this is the simple map. The table lists every place."}</p><SvgMap geo={geo} values={values} breaks={breaks} selected={selected} compare={compare} limit={limit} onSelect={p.onSelect} label={label} circles={(lost ? p.instead : mode) === "circles" ? circleMax : undefined} /></div>;
+  }
   return (
     <div className="map" data-ready={ready} data-mode={mode}>
       <div ref={box} className="map-box" />
-      {!bare && <div className="map-tools" role="group" aria-label="Map view">
+      {!bare && <div className="map-tools" role="group" aria-label="Map view" onClick={() => p.onHand?.()}>
         <Btn icon="plus" hideLabel onClick={() => map.current?.zoomIn({ duration: reduced ? 0 : 250 })}>Zoom in</Btn>
         <Btn icon="minus" hideLabel onClick={() => map.current?.zoomOut({ duration: reduced ? 0 : 250 })}>Zoom out</Btn>
         <Btn icon="fit" hideLabel onClick={() => bounds(NY)}>Fit New York</Btn>
@@ -264,14 +281,13 @@ export function AtlasMap(p: Props) {
 }
 
 /** Show one circle parting into its smaller groups while the camera moves in. */
-function split(m: GL, from: Pt, kids: Feature<Point>[]) {
+function split(m: GL, from: Pt, kids: Feature<Point>[], next: (f: FrameRequestCallback) => void) {
   const src = m.getSource<GeoJSONSource>("split")!, t0 = performance.now();
   const frame = (t: number) => {
     const k = Math.min(1, (t - t0) / 420), e = 1 - (1 - k) ** 3;
-    if (!m.getSource("split")) return;
     if (k >= 1) return src.setData(empty);
     src.setData(points(kids, (c) => { const [x = 0, y = 0] = c.geometry.coordinates; return [from[0] + (x - from[0]) * e, from[1] + (y - from[1]) * e]; }, (c) => ({ r: c.properties?.point_count ? 13 : 7 })));
-    requestAnimationFrame(frame);
+    next(frame);
   };
-  requestAnimationFrame(frame);
+  next(frame);
 }

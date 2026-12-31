@@ -109,7 +109,7 @@ export function TrendView({ spec, dict, goYear }: { spec: Spec; dict: Dict; goYe
 
 /** The same question on the map. Areas and heat use this question’s own weights, never a default layer. */
 export function ResultMap({ spec, dict, mark, pick, setLayers }: { spec: Spec; dict: Dict; mark: Mark | null; pick: Pick; setLayers: (l: Spec["layers"]) => void }) {
-  const [base, setBase] = useState<"counties" | "clusters" | "heat">("counties"), [group, setGroup] = useState<GroupInfo | null>(null), [place, setPlace] = useState<Picked | null>(null), [panel, setPanel] = useState(false);
+  const [base, setBase] = useState<"counties" | "clusters" | "heat">("counties"), [group, setGroup] = useState<GroupInfo | null>(null), [place, setPlace] = useState<Picked | null>(null), [panel, setPanel] = useState(false), [plain, setPlain] = useState(false);
   const geo = useQuery(get<Counties>("/api/geo/counties")), map = useRef<MapHandle>(null), settings = useLayerSettings();
   const q = useQuery({ ...ask<MapAnswer>("/api/analyze/map", { ...spec, row: "county", col: null, view: "split", layers: [], order: "value" }), placeholderData: (p) => p });
   const spots = useQuery({ ...get<{ zones: [string, string, number, number, number][] }>("/api/atlas/zones?year=2024"), enabled: base !== "counties" });
@@ -118,23 +118,24 @@ export function ResultMap({ spec, dict, mark, pick, setLayers }: { spec: Spec; d
   const values = useMemo(() => new Map((d?.counties ?? []).map((r) => [String(r.g0), { v: r.value, text: `${reading(measure, r.value, metric)}${r.sparse ? ", thin sample" : ""}` }])), [d, measure, metric]);
   const breaks = useMemo(() => breaksFor((d?.counties ?? []).map((r) => r.value)), [d]);
   const zones = useMemo<Zone[]>(() => { const at = new Map((spots.data?.zones ?? []).map((z) => [z[0], z])); return (d?.zones ?? []).flatMap(([id, n]) => { const z = at.get(id); return z ? [{ id, fips: z[1], lon: z[2], lat: z[3], n }] : []; }); }, [d, spots.data]);
-  const county = mark?.field === "county" ? String(mark.code) : null, found = useOverlays(spec.layers, spec.year, county);
-  const mode: Mode = base === "counties" ? (measure === "count" ? "circles" : "counties") : base, circleMax = Math.max(1, ...(d?.counties ?? []).map((r) => r.value ?? 0));
+  const county = mark?.field === "county" ? String(mark.code) : null, found = useOverlays(spec.layers, settings.filters, spec.year, county);
+  // A drawing without WebGL has no clusters and no heat, so it shows the county figures with their own legend.
+  const drawn: Mode = measure === "count" ? "circles" : "counties", mode = base === "counties" ? drawn : base, shown = plain ? drawn : mode, circleMax = Math.max(1, ...(d?.counties ?? []).map((r) => r.value ?? 0));
   const choose = (f: string) => { setGroup(null); pick({ field: "county", code: f, label: `${names.get(f)} County` }); };
   if (!geo.data || !d) return q.error || geo.error ? <p className="notice bad" role="alert">{message(q.error ?? geo.error)}</p> : <div className="loading" role="status">Drawing the map…</div>;
   return (
     <div className="result-map" aria-busy={q.isPlaceholderData}>
       <div className="row between wrap"><Segmented label="Map view" value={base} options={[{ id: "counties", label: "Counties" }, { id: "clusters", label: "Clusters", why: measure === "median" ? "A median has no area counts" : null }, { id: "heat", label: "Heatmap", why: measure === "median" ? "A median has no area counts" : null }]} onPick={(b) => { setBase(b); setGroup(null); }} />
         <Btn icon="layers" kind="quiet" aria-expanded={panel} onClick={() => setPanel(!panel)}>Layers{spec.layers.length ? ` (${spec.layers.length})` : ""}</Btn></div>
-      <div className="stage-map"><AtlasMap geo={geo.data} mode={mode} values={values} breaks={breaks} circleMax={circleMax} zones={base === "counties" ? undefined : zones} heatRef={Math.max(1, ((d.total.matched ?? 1) / 1000) * 1)} selected={county} onSelect={choose} limit={spec.counties.length ? spec.counties : undefined} overlays={found.data} order={spec.layers} opacity={settings.opacity} still={settings.still} handle={map} onGroup={setGroup} onPick={setPlace} gentle label={`${d.text.title}, ${spec.year}. The table lists the same values.`} />
+      <div className="stage-map"><AtlasMap geo={geo.data} mode={mode} instead={drawn} onPlain={setPlain} values={values} breaks={breaks} circleMax={circleMax} zones={base === "counties" ? undefined : zones} heatRef={Math.max(1, (d.total.matched ?? 1) / 2000)} selected={county} onSelect={choose} limit={spec.counties.length ? spec.counties : undefined} overlays={found.data} order={spec.layers} opacity={settings.opacity} still={settings.still} handle={map} onGroup={setGroup} onPick={setPlace} gentle label={`${d.text.title}, ${spec.year}. The table lists the same values.`} />
         {group && <GroupCard g={group} unit={`matching ${spec.unit}`} names={names} onClose={() => setGroup(null)} onCounty={choose} />}{place && !group && <PlaceCard p={place} data={found.data} names={names} onClose={() => setPlace(null)} />}
       </div>
-      <div className="stage-key">{mode === "counties" ? <Legend compact breaks={breaks} format={(n) => reading(measure, n, metric)} title={`${{ distribution: "Percent of all matches", rate: "Percent of each county’s group", count: "Count", median: `Median ${metric?.label.toLowerCase() ?? ""}` }[measure]}, by county`} />
-        : mode === "circles" ? <p className="hint">Circle area shows matching {spec.unit}. Largest: {num(circleMax)}.</p>
-        : mode === "heat" ? <div><div className="heatkey"><span>Lower</span><i /><span>Higher</span></div><p className="hint">Relative intensity, simulated locations. The scale is set by this question’s total, {num(d.total.matched)} {spec.unit}. Zooming changes the pattern.</p></div>
+      <div className="stage-key">{shown === "counties" ? <Legend compact breaks={breaks} format={(n) => reading(measure, n, metric)} title={`${{ distribution: "Percent of all matches", rate: "Percent of each county’s group", count: "Count", median: `Median ${metric?.label.toLowerCase() ?? ""}` }[measure]}, by county`} />
+        : shown === "circles" ? <p className="hint">Circle area shows matching {spec.unit}. Largest: {num(circleMax)}.</p>
+        : shown === "heat" ? <div><div className="heatkey"><span>Lower</span><i /><span>Higher</span></div><p className="hint">Relative intensity, simulated locations. The scale is set by this question’s total, {num(d.total.matched)} {spec.unit}. Zooming changes the pattern.</p></div>
         : <p className="hint">{num(zones.length)} synthetic areas hold {num(zones.reduce((t, z) => t + z.n, 0))} matching {spec.unit}. The number on a circle counts areas.</p>}
-        {spec.layers.length > 0 && <ul className="overlay-key">{spec.layers.map((o) => <li key={o}><i className={`key ${LAYERS[o].key}`} />{LAYERS[o].name}{o === "organizations" && found.sites ? `: ${num(found.sites.sites.length)} sites, counted separately` : ""}</li>)}</ul>}</div>
-      {panel && <LayersPanel on={spec.layers} change={setLayers} found={found} map={map} county={county} names={names} />}
+        {!plain && spec.layers.length > 0 && <ul className="overlay-key">{spec.layers.map((o) => <li key={o}><i className={`key ${LAYERS[o].key}`} />{LAYERS[o].name}{o === "organizations" && found.sites ? `: ${num(found.sites.sites.length)} sites, counted separately` : ""}</li>)}</ul>}</div>
+      {panel && <LayersPanel on={spec.layers} change={setLayers} filters={settings.filters} setFilters={settings.set} found={found} map={map} county={county} names={names} />}
     </div>
   );
 }
