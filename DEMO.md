@@ -3,10 +3,10 @@
 **Before you start:** sign in, open Staff demo, choose Reset demo, then return to the home page. Say once, early: "Every number and person here is invented. The counties are real."
 
 ### 0:00 One question (1 min 30 s)
-1. Choose **Build an analysis**. Read the sentence aloud: *Where do people born in South Korea, ages 20 through 25, live in New York State during 2024?* The answer is 36,009 people, 27.1% of them in Queens.
+1. Choose **Build an analysis**. Read the sentence aloud: *Where do people born in South Korea, ages 20 through 25, live in New York State during 2024?* The answer is 36,019 people, 27.1% of them in Queens.
 2. Click the **Queens** bar. "It highlights first. The figures don't change until I ask." Choose **Clear**.
-3. Open the **Age** rule, then **Ages as a table**, **Only 23**, **Apply**. Now 6,305 people. Choose **Undo**.
-4. Choose **Earnings within this group**. 26.0% earn $50,000 or more. Point to **How calculated**: 9,021 of 34,700 people with a known answer, with 1,309 unknown left out and shown.
+3. Open the **Age** rule, then **Ages as a table**, **Only 23**, **Apply**. Now 6,188 people. Choose **Undo**.
+4. Choose **Earnings within this group**. 25.7% earn $50,000 or more. Point to **How calculated**: 8,912 of 34,627 people with a known answer, with 1,392 unknown left out and shown.
 
 *To show building from nothing, choose Start empty and drag Birthplace into "Count those who". Allow 40 more seconds.*
 
